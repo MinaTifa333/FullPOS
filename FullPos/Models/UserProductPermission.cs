@@ -1,0 +1,11 @@
+﻿namespace FullPos.Models
+{
+    public class UserProductPermission
+    {
+        public string UserId { get; set; } = null!;
+        public int ProductId { get; set; }
+        public bool CanAdd { get; set; }
+        public bool CanEdit { get; set; }
+        public bool CanDelete { get; set; }
+    }
+}

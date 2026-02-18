@@ -1,0 +1,309 @@
+﻿@using FullPos.Models
+@using FullPos.Services
+@inject ProductService ProductService
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject IJSRuntime JS
+
+<RadzenTemplateForm Data="@transferModel">
+    <RadzenFieldset Text="تفاصيل النقل">
+
+        <!-- بحث + اختيار المنتج -->
+        <div class="rz-mb-3">
+            <RadzenLabel Text="المنتج" />
+            <RadzenTextBox @bind-Value="@searchText"
+                           Placeholder="ابحث بالاسم أو الباركود..."
+                           Style="width:100%; margin-bottom:8px;"
+                           Change="@OnSearchChanged" />
+        </div>
+
+        <RadzenDropDown @bind-Value="@transferModel.ProductId"
+                        TValue="int"
+                        Data="@filteredProducts"
+                        ValueProperty="ProductId"
+                        Placeholder="اختر المنتج..."
+                        Style="width:100%; margin-bottom:15px;"
+                        Change="@OnProductChanged">
+            <Template Context="product">
+                @{
+                    var prod = (Product)product;
+                    var barcodeText = string.IsNullOrEmpty(prod.Barcode) ? "بدون باركود" : prod.Barcode;
+                }
+                <div class="d-flex justify-content-between align-items-center w-100">
+                    <div>
+                        <strong>@prod.Name</strong>
+                        <small class="text-muted ms-2">(@barcodeText)</small>
+                    </div>
+                    @if (!string.IsNullOrEmpty(prod.Barcode))
+                    {
+                        <small class="text-muted fw-bold">@prod.Barcode</small>
+                    }
+                </div>
+            </Template>
+            <ValueTemplate Context="product">
+                @{
+                    var prod = Products?.FirstOrDefault(p => p.ProductId == transferModel.ProductId);
+                }
+                @if (prod != null)
+                {
+                    <strong>@prod.Name</strong>
+                    @if (!string.IsNullOrEmpty(prod.Barcode))
+                    {
+                        <small class="text-muted ms-2">(@prod.Barcode)</small>
+                    }
+                }
+            </ValueTemplate>
+        </RadzenDropDown>
+
+        <!-- باقي الحقول كما هي -->
+        @if (selectedProduct != null)
+        {
+            <div class="rz-mb-3">
+                <small class="text-muted">
+                    المنتج المختار: <strong>@selectedProduct.Name</strong>
+                    @if (!string.IsNullOrEmpty(selectedProduct.Barcode))
+                    {
+                        <text> | الباركود: <code>@selectedProduct.Barcode</code></text>
+                    }
+                    else
+                    {
+                        <text> | <em>بدون باركود</em></text>
+                    }
+                </small>
+            </div>
+        }
+
+        <RadzenDropDown @bind-Value="@transferModel.FromOutletId"
+                        Data="@Outlets"
+                        TextProperty="Name"
+                        ValueProperty="OutletId"
+                        Change="@OnFromOutletChanged"
+                        Placeholder="من فرع"
+                        Style="width:100%; margin-bottom:15px;" />
+
+        <RadzenDropDown @bind-Value="@transferModel.ToOutletId"
+                        Data="@Outlets"
+                        TextProperty="Name"
+                        ValueProperty="OutletId"
+                        Placeholder="إلى فرع"
+                        Style="width:100%; margin-bottom:15px;"
+                        Disabled="@(transferModel.FromOutletId == transferModel.ToOutletId || transferModel.FromOutletId == 0)" />
+
+        @if (availableQuantity >= 0 && transferModel.FromOutletId > 0)
+        {
+            <div class="rz-mb-3">
+                <strong>الكمية المتاحة في @selectedFromOutletName: </strong>
+                <RadzenBadge BadgeStyle="@(availableQuantity > 0 ? BadgeStyle.Success : BadgeStyle.Danger)"
+                             Text="@availableQuantity.ToString()" />
+            </div>
+        }
+
+        <RadzenNumeric @bind-Value="@transferModel.Quantity"
+                       Min="1"
+                       Max="@(availableQuantity > 0 ? availableQuantity : 1)"
+                       Style="width:100%; margin-bottom:15px;"
+                       Placeholder="الكمية"
+                       Disabled="@(availableQuantity <= 0)" />
+
+        @if (availableQuantity == 0 && transferModel.FromOutletId > 0)
+        {
+            <RadzenAlert AlertStyle="AlertStyle.Warning"
+                         Variant="Variant.Filled"
+                         Shade="Shade.Lighter"
+                         Class="rz-mb-3">
+                لا توجد كمية متاحة للنقل من هذا الفرع.
+            </RadzenAlert>
+        }
+
+        <RadzenTextArea @bind-Value="@transferModel.Notes"
+                        Placeholder="ملاحظات (اختياري)"
+                        Style="width:100%; margin-bottom:15px;" />
+
+        <div class="rz-mt-4 d-flex gap-2">
+            <RadzenButton Text="نقل"
+                          ButtonStyle="ButtonStyle.Primary"
+                          Disabled="@IsTransferDisabled"
+                          Click="@SubmitTransfer" />
+            <RadzenButton Text="إلغاء"
+                          ButtonStyle="ButtonStyle.Secondary"
+                          Click="@(() => DialogService.Close())" />
+        </div>
+    </RadzenFieldset>
+</RadzenTemplateForm>
+
+<!-- ماسح الباركود -->
+@if (isScanning)
+{
+    <div class="scanner-overlay" @onclick="StopBarcodeScanner">
+        <div class="scanner-container" @onclick:stopPropagation="true">
+            <h5 class="text-center mb-3">امسح الباركود</h5>
+            <div id="barcode-scanner" style="width:100%; height:300px; border:2px solid #007bff; border-radius:8px;"></div>
+            <RadzenButton Text="إغلاق الماسح"
+                          ButtonStyle="ButtonStyle.Danger"
+                          Class="mt-3 w-100"
+                          Click="@StopBarcodeScanner" />
+        </div>
+    </div>
+}
+
+<style>
+    .scanner-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0,0,0,0.8);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 10000;
+    }
+
+    .scanner-container {
+        background: white;
+        padding: 20px;
+        border-radius: 12px;
+        width: 90%;
+        max-width: 500px;
+        text-align: center;
+    }
+</style>
+
+@code {
+    [Parameter] public List<Product>? Products { get; set; }
+    [Parameter] public List<Outlet>? Outlets { get; set; }
+
+    private class TransferModel
+    {
+        public int ProductId { get; set; }
+        public int FromOutletId { get; set; }
+        public int ToOutletId { get; set; }
+        public int Quantity { get; set; } = 1;
+        public string? Notes { get; set; }
+    }
+
+    private TransferModel transferModel = new();
+    private Product? selectedProduct;
+    private int availableQuantity = -1;
+    private string selectedFromOutletName = "";
+    private bool isScanning = false;
+
+    // للبحث
+    private List<Product> filteredProducts = new();
+    private string searchText = "";
+
+    private bool IsTransferDisabled =>
+        transferModel.ProductId <= 0 ||
+        transferModel.FromOutletId <= 0 ||
+        transferModel.ToOutletId <= 0 ||
+        transferModel.FromOutletId == transferModel.ToOutletId ||
+        availableQuantity <= 0 ||
+        transferModel.Quantity > availableQuantity;
+
+    protected override void OnParametersSet()
+    {
+        filteredProducts = Products ?? new List<Product>();
+        base.OnParametersSet();
+    }
+
+    private void OnSearchChanged()
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+        {
+            filteredProducts = Products ?? new List<Product>();
+        }
+        else
+        {
+            var lower = searchText.Trim().ToLower();
+            filteredProducts = Products?
+                .Where(p => p.Name.ToLower().Contains(lower) ||
+                            (!string.IsNullOrEmpty(p.Barcode) && p.Barcode.ToLower().Contains(lower)))
+                .ToList() ?? new List<Product>();
+        }
+    }
+
+    private async Task OnProductChanged()
+    {
+        selectedProduct = Products?.FirstOrDefault(p => p.ProductId == transferModel.ProductId);
+        transferModel.Quantity = 1;
+        await UpdateAvailableQuantity();
+    }
+
+    private async Task OnFromOutletChanged()
+    {
+        await UpdateAvailableQuantity();
+    }
+
+    private async Task UpdateAvailableQuantity()
+    {
+        if (transferModel.ProductId > 0 && transferModel.FromOutletId > 0)
+        {
+            availableQuantity = await ProductService.GetStockQuantityAsync(transferModel.ProductId, transferModel.FromOutletId);
+            selectedFromOutletName = Outlets?.FirstOrDefault(o => o.OutletId == transferModel.FromOutletId)?.Name ?? "";
+
+            if (transferModel.Quantity > availableQuantity)
+                transferModel.Quantity = availableQuantity > 0 ? availableQuantity : 1;
+
+            StateHasChanged();
+        }
+        else
+        {
+            availableQuantity = -1;
+        }
+    }
+
+
+
+    private async Task StopBarcodeScanner()
+    {
+        isScanning = false;
+        await JS.InvokeVoidAsync("stopQuagga");
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public async Task OnBarcodeDetected(string barcode)
+    {
+        await StopBarcodeScanner();
+
+        var product = Products?.FirstOrDefault(p => p.Barcode == barcode.Trim());
+
+        if (product != null)
+        {
+            transferModel.ProductId = product.ProductId;
+            selectedProduct = product;
+            transferModel.Quantity = 1;
+            searchText = "";
+            OnSearchChanged(); // تحديث القائمة
+            await UpdateAvailableQuantity();
+            NotificationService.Notify(NotificationSeverity.Success, "تم العثور على المنتج", product.Name);
+        }
+        else
+        {
+            NotificationService.Notify(NotificationSeverity.Warning, "غير موجود", $"لا يوجد منتج بالباركود: {barcode}");
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task SubmitTransfer()
+    {
+        try
+        {
+            await ProductService.TransferStockAsync(
+                transferModel.ProductId,
+                transferModel.FromOutletId,
+                transferModel.ToOutletId,
+                transferModel.Quantity,
+                transferModel.Notes);
+
+            NotificationService.Notify(NotificationSeverity.Success, "تم بنجاح", "تم نقل الكمية بنجاح");
+            DialogService.Close(true);
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "فشل النقل", ex.Message);
+        }
+    }
+}

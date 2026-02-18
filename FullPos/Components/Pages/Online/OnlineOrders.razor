@@ -1,0 +1,629 @@
+﻿@page "/OnlineOrders"
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services.DTO
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.JSInterop
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager NavigationManager
+@inject UserContextService UserContext
+@inject RoleService RoleService
+@inject IJSRuntime JSRuntime
+@rendermode InteractiveServer
+
+<PageTitle>الطلبات</PageTitle>
+
+<!-- دارك مود متقدم 2026 مع glassmorphism -->
+<style>
+    :root {
+        --bg-primary: #0f172a;
+        --bg-secondary: #1e293b;
+        --card-glass: rgba(30, 41, 59, 0.65);
+        --text-primary: #e2e8f0;
+        --text-muted: #94a3b8;
+        --accent: #3b82f6;
+        --accent-hover: #60a5fa;
+        --success: #10b981;
+        --danger: #ef4444;
+        --warning: #f59e0b;
+        --info: #06b6d4;
+        --border-color: rgba(148, 163, 184, 0.2);
+        --promo-bg: rgba(16, 185, 129, 0.15);
+        --discount-bg: rgba(239, 68, 68, 0.15);
+    }
+
+    body, .container {
+        background: var(--bg-primary) !important;
+        color: var(--text-primary) !important;
+    }
+
+    .card {
+        background: var(--card-glass);
+        backdrop-filter: blur(16px);
+        border: 1px solid var(--border-color);
+        border-radius: 16px;
+        transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+        box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+
+        .card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+            border-color: var(--accent);
+        }
+
+    .badge {
+        font-size: 0.9rem;
+        padding: 0.5em 1em;
+        border-radius: 50px;
+        font-weight: 600;
+    }
+
+    .btn-outline-primary {
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+
+        .btn-outline-primary:hover {
+            background: var(--accent);
+            color: white;
+        }
+
+    .btn-outline-success {
+        border-color: var(--success);
+        color: var(--success);
+    }
+
+        .btn-outline-success:hover {
+            background: var(--success);
+            color: white;
+        }
+
+    .btn-outline-danger {
+        border-color: var(--danger);
+        color: var(--danger);
+    }
+
+        .btn-outline-danger:hover {
+            background: var(--danger);
+            color: white;
+        }
+
+    .modal-content {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: 16px;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+    }
+
+    .promo-tag, .discount-tag {
+        font-size: 0.8rem;
+        padding: 0.35em 0.75em;
+        border-radius: 12px;
+        margin-top: 0.4rem;
+        display: inline-block;
+    }
+
+    .promo-tag {
+        background: var(--promo-bg);
+        color: var(--success);
+    }
+
+    .discount-tag {
+        background: var(--discount-bg);
+        color: #f87171;
+    }
+
+    .benefit-highlight {
+        color: var(--success);
+        font-weight: 600;
+    }
+</style>
+
+<div class="container mt-5" dir="rtl">
+    <h3 class="mb-5 text-center fw-bold display-5" style="color: var(--accent); text-shadow: 0 0 20px rgba(59,130,246,0.3);">
+        📉 طلباتي
+    </h3>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert @messageType alert-dismissible fade show shadow-lg" role="alert" style="border-radius: 16px;">
+            <strong>@message</strong>
+            <button type="button" class="btn-close" @onclick="() => message = null"></button>
+        </div>
+    }
+
+    @if (!CanView)
+    {
+        <div class="alert alert-danger text-center py-5 shadow-lg">
+            <h4>🚫 لا تملك صلاحية عرض الطلبات</h4>
+        </div>
+    }
+    else if (isLoading)
+    {
+        <div class="text-center my-5 py-5">
+            <div class="spinner-border text-primary" style="width: 4rem; height: 4rem;" role="status"></div>
+            <p class="mt-4 fs-4 text-muted">جارٍ تحميل الطلبات...</p>
+        </div>
+    }
+    else if (!orders.Any())
+    {
+        <div class="alert alert-warning text-center py-5 shadow-lg">
+            <h4>🚫 لم يتم العثور على أي طلبات حتى الآن</h4>
+            <p class="mt-3">ابدأ التسوق الآن واكتشف منتجاتنا الرائعة!</p>
+        </div>
+    }
+    else
+    {
+        <div class="row g-4">
+            @foreach (var order in orders.OrderByDescending(o => o.OrderDate))
+            {
+                <div class="col-12 col-md-6 col-lg-4">
+                    <div class="card h-100 overflow-hidden">
+                        <div class="card-header d-flex justify-content-between align-items-center py-3">
+                            <div class="fs-5 fw-bold text-white">#@order.OnlineOrderId</div>
+                            <span class="badge @GetStatusBadgeClass(order.OrderStatus)">
+                                @order.OrderStatus
+                            </span>
+                        </div>
+
+                        <div class="card-body">
+                            <p class="mb-2 text-white"><strong>📅 التاريخ:</strong> @order.OrderDate.ToString("yyyy/MM/dd HH:mm")</p>
+                            <p class="mb-2 text-white"><strong>💰 الإجمالي:</strong> <span class="fs-5 fw-bold text-success">@($"{order.TotalAmount:0.00} ج.م")</span></p>
+                            <p class="mb-2 text-white"><strong>💳 الدفع:</strong> <span class="@(order.PaymentStatus == "مدفوع" ? "text-success" : "text-warning")">@order.PaymentStatus</span></p>
+
+                            <!-- إضافة جديدة -->
+                            @if (!string.IsNullOrWhiteSpace(order.PaymentMethod))
+                            {
+                                <p class="mb-1 text-white small">
+                                    <strong>طريقة الدفع:</strong> 
+                                    <span class="badge bg-dark">@order.PaymentMethod</span>
+                                </p>
+
+                                @if (order.PaymentMethod == "محافظ كاش" || order.PaymentMethod == "انستاباي")
+                                {
+                                    <div class="mt-1 mb-2 small">
+                                        @if (!string.IsNullOrWhiteSpace(order.TransactionReference))
+                                        {
+                                            <div class="d-flex align-items-center gap-2">
+                                                <span class="text-info">رقم العملية:</span>
+                                                <code class="bg-dark px-2 py-1 rounded" dir="ltr">@order.TransactionReference</code>
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-warning">لم يُرسل رقم العملية بعد</span>
+                                        }
+
+                                        @if (!string.IsNullOrWhiteSpace(order.PaymentNote))
+                                        {
+                                            <div class="mt-1 text-muted">
+                                                <em>ملاحظة: @order.PaymentNote</em>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            }
+                            
+                            <p class="mb-3 text-white small"><strong>📍 العنوان:</strong> @order.DeliveryAddress</p>
+
+                            @if (order.OrderItems?.Any() == true)
+                            {
+                                <hr class="my-3" />
+                                <h6 class="fw-bold mb-3" style="color: var(--accent);">🛒 المنتجات</h6>
+
+                                <div class="order-items-scroll" style="max-height: 320px; overflow-y: auto;">
+                                    @foreach (var item in order.OrderItems)
+                                    {
+                                        bool hasDiscount = item.OriginalUnitPrice.HasValue && item.OriginalUnitPrice > item.UnitPrice;
+                                        bool hasPromotion = item.FreeItemsCount.GetValueOrDefault() > 0;
+
+                                        <div class="d-flex align-items-start mb-3 p-3 rounded position-relative" style="background: rgba(30,41,59,0.4); border-radius:12px;">
+                                            <img src="@item.Product?.ImagePath"
+                                                 class="rounded shadow-sm me-3"
+                                                 style="width:70px; height:70px; object-fit:cover; border:2px solid var(--border-color);"
+                                                 alt="@item.Product?.Name" />
+
+                                            <div class="flex-grow-1">
+                                                <div class="fw-semibold text-white">@item.Product?.Name</div>
+
+                                                <div class="d-flex flex-wrap gap-2 align-items-center mt-1">
+                                                    <small class="text-white">
+                                                        @item.Quantity × @($"{item.UnitPrice:0.00}") =
+                                                        <strong>@($"{item.Quantity * item.UnitPrice:0.00}") ج.م</strong>
+                                                    </small>
+
+                                                    @if (hasDiscount)
+                                                    {
+                                                        <span class="discount-tag">
+                                                            خصم @Math.Round((item.OriginalUnitPrice.Value - item.UnitPrice) / item.OriginalUnitPrice.Value * 100, 0)%
+                                                        </span>
+                                                    }
+
+                                                    @if (hasPromotion)
+                                                    {
+                                                        <span class="promo-tag">
+                                                            +@item.FreeItemsCount هدية
+                                                        </span>
+                                                    }
+                                                </div>
+
+                                                @if (hasPromotion)
+                                                {
+                                                    <div class="mt-1 small benefit-highlight">
+                                                        استفدت بـ @item.FreeItemsCount قطعة مجانية!
+                                                    </div>
+                                                }
+
+                                                @if (!string.IsNullOrWhiteSpace(item.PromotionNote))
+                                                {
+                                                    <div class="mt-1 small text-success-emphasis">
+                                                        @item.PromotionNote
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+
+                                <div class="text-end fw-bold mt-4 fs-5" style="color: var(--accent);">
+                                    الإجمالي الكلي: @($"{order.TotalAmount:0.00} ج.م")
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="alert alert-warning small">🚫 لا توجد منتجات في هذا الطلب.</div>
+                            }
+                        </div>
+
+                        <div class="card-footer d-flex justify-content-between flex-wrap gap-2 py-3">
+                            <div>
+                                <button class="btn btn-outline-primary btn-sm px-4" @onclick="() => ShowOrderDetails(order)">
+                                    👁️ عرض التفاصيل
+                                </button>
+                                @if (CanPrint)
+                                {
+                                    <button class="btn btn-outline-success btn-sm px-4 ms-2" @onclick="() => PrintInvoice(order.OnlineOrderId)">
+                                        🖨️ طباعة الفاتورة
+                                    </button>
+                                }
+                            </div>
+                            <div>
+                                @if (order.OrderStatus == "قيد التنفيذ")
+                                {
+                                    <button class="btn btn-outline-danger btn-sm px-4" @onclick="() => DeleteOrder(order.OnlineOrderId)">
+                                        🗑️ حذف الطلب
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+<!-- ================== Modal تفاصيل الطلب ================== -->
+@if (selectedOrder != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.8);">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content shadow-lg">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fs-4">📜 تفاصيل الطلب رقم: #@selectedOrder.OnlineOrderId</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body py-4">
+                    <div class="row mb-4">
+                        <div class="col-md-6">
+                            <p><strong>📅 تاريخ الطلب:</strong> @selectedOrder.OrderDate.ToString("yyyy/MM/dd HH:mm")</p>
+                            <!-- قسم بيانات الدفع داخل المودال -->
+                            <div class="mb-4 p-3 rounded" style="background: rgba(30,41,59,0.6);">
+                                <h6 class="fw-bold mb-3" style="color: var(--accent);">💳 معلومات الدفع</h6>
+
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <p class="mb-1">
+                                            <strong>طريقة الدفع:</strong>
+                                            <span class="badge bg-secondary">@(selectedOrder.PaymentMethod ?? "غير محدد")</span>
+                                        </p>
+                                        <p class="mb-1">
+                                            <strong>حالة الدفع:</strong>
+                                            <span class="@(selectedOrder.PaymentStatus == "مدفوع" ? "text-success" : "text-warning") fw-bold">
+                                                @selectedOrder.PaymentStatus
+                                            </span>
+                                        </p>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        @if (selectedOrder.PaymentMethod == "محافظ كاش" || selectedOrder.PaymentMethod == "انستاباي")
+                                        {
+                                            <p class="mb-1">
+                                                <strong>رقم العملية / الإيصال:</strong><br />
+                                                @if (!string.IsNullOrWhiteSpace(selectedOrder.TransactionReference))
+                                                {
+                                                    <code class="bg-dark px-2 py-1 rounded fs-6 d-inline-block mt-1" dir="ltr">
+                                                        @selectedOrder.TransactionReference
+                                                    </code>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-warning">غير مرسل بعد</span>
+                                                }
+                                            </p>
+
+                                            @if (!string.IsNullOrWhiteSpace(selectedOrder.PaymentNote))
+                                            {
+                                                <p class="mb-1 mt-2">
+                                                    <strong>ملاحظات العميل:</strong><br />
+                                                    <span class="text-light">@selectedOrder.PaymentNote</span>
+                                                </p>
+                                            }
+
+                                            @if (selectedOrder.PaymentSubmittedAt.HasValue)
+                                            {
+                                                <p class="mb-0 small text-muted mt-2">
+                                                    تم إرسال بيانات الدفع في: @selectedOrder.PaymentSubmittedAt.Value.ToString("yyyy/MM/dd HH:mm")
+                                                </p>
+                                            }
+                                        }
+                                        else if (selectedOrder.PaymentMethod == "كاش")
+                                        {
+                                            <p class="text-info small">سيتم الدفع عند الاستلام</p>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+
+                            <hr class="my-4 opacity-50" />
+
+                        </div>
+                        <div class="col-md-6">
+                            <p><strong>📍 عنوان التوصيل:</strong> @selectedOrder.DeliveryAddress</p>
+                            <p><strong>📊 حالة الطلب:</strong> <span class="badge @GetStatusBadgeClass(selectedOrder.OrderStatus)">@selectedOrder.OrderStatus</span></p>
+                        </div>
+                    </div>
+
+                    <hr />
+
+                    @if (selectedOrder.OrderItems?.Any() == true)
+                    {
+                        <h5 class="fw-bold mb-4" style="color: var(--accent);">🛍️ المنتجات المطلوبة</h5>
+
+                        <div class="row g-3">
+                            @foreach (var item in selectedOrder.OrderItems)
+                            {
+                                bool hasDiscount = item.OriginalUnitPrice.HasValue && item.OriginalUnitPrice > item.UnitPrice;
+                                bool hasPromotion = item.FreeItemsCount.GetValueOrDefault() > 0;
+
+                                <div class="col-12">
+                                    <div class="d-flex align-items-start p-3 rounded" style="background: rgba(30,41,59,0.5); border-radius:12px;">
+                                        <img src="@item.Product?.ImagePath"
+                                             class="rounded shadow me-4"
+                                             style="width:90px; height:90px; object-fit:cover;"
+                                             alt="@item.Product?.Name" />
+
+                                        <div class="flex-grow-1">
+                                            <h6 class="mb-1 text-white">@item.Product?.Name</h6>
+
+                                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                                <span class="text-white">
+                                                    الكمية المطلوبة: <strong>@(item.OriginalQuantity ?? item.Quantity)</strong>
+                                                </span>
+
+                                                @if (hasPromotion)
+                                                {
+                                                    <span class="badge bg-success">
+                                                        +@(item.FreeItemsCount) هدية
+                                                    </span>
+                                                }
+
+                                                @if (hasDiscount)
+                                                {
+                                                    <span class="badge bg-danger">
+                                                        خصم @Math.Round((item.OriginalUnitPrice!.Value - item.UnitPrice) / item.OriginalUnitPrice.Value * 100, 0)%
+                                                    </span>
+                                                }
+                                            </div>
+
+                                            <p class="mb-1 mt-2 text-white">
+                                                السعر للوحدة: <strong>@($"{item.UnitPrice:0.00}") ج.م</strong>
+                                                @if (hasDiscount)
+                                                {
+                                                    <span class="text-decoration-line-through text-muted ms-2 small">
+                                                        @($"{item.OriginalUnitPrice:0.00}")
+                                                    </span>
+                                                }
+                                            </p>
+
+                                            @if (hasPromotion)
+                                            {
+                                                <p class="mb-0 small benefit-highlight">
+                                                    استفدت بـ <strong>@item.FreeItemsCount</strong> قطعة مجانية!
+                                                    @if (!string.IsNullOrWhiteSpace(item.PromotionNote))
+                                                    {
+                                                        <br />
+                                    
+                                                        <em>@item.PromotionNote</em>
+                                                    }
+                                                </p>
+                                            }
+
+                                            <p class="mt-2 mb-0 fw-bold text-success">
+                                                المجموع: @($"{(item.Quantity * item.UnitPrice):0.00}") ج.م
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="text-end mt-4 p-4 rounded" style="background: rgba(59,130,246,0.15);">
+                            <h4 class="fw-bold" style="color: var(--accent);">
+                                الإجمالي الكلي المدفوع: @($"{selectedOrder.TotalAmount:0.00} ج.م")
+                            </h4>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-warning">🚫 لا توجد تفاصيل منتجات لهذا الطلب.</div>
+                    }
+                </div>
+
+                <div class="modal-footer">
+                    @if (CanPrint)
+                    {
+                        <button class="btn btn-outline-success px-5" @onclick="() => PrintInvoice(selectedOrder.OnlineOrderId)">
+                            🖨️ طباعة الفاتورة
+                        </button>
+                    }
+                    <button class="btn btn-secondary px-5" @onclick="CloseModal">❌ إغلاق</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<OnlineOrder> orders = new();
+    private OnlineOrder? selectedOrder;
+    private bool isLoading = true;
+    private string? userEmail;
+    private bool CanView = false;
+    private bool CanPrint = false;
+    private string? message;
+    private string messageType = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        var userRoles = user.Claims
+            .Where(c => c.Type == System.Security.Claims.ClaimTypes.Role)
+            .Select(c => c.Value)
+            .ToList();
+
+        var allPermissions = new List<string>();
+        foreach (var role in userRoles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+        CanView = permissions.Contains("Permissions.onlineOrders.View");
+        CanPrint = permissions.Contains("Permissions.onlineOrders.Print");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        try
+        {
+            userEmail = UserContext.Email;
+            if (string.IsNullOrEmpty(userEmail))
+            {
+                isLoading = false;
+                return;
+            }
+
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var customer = await db.Customers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Email.ToLower().Trim() == userEmail.ToLower());
+
+            if (customer == null)
+            {
+                isLoading = false;
+                return;
+            }
+
+            orders = await db.OnlineOrders
+                .Where(o => o.CustomerId == customer.CustomerId)
+                .Include(o => o.OrderItems)
+                    .ThenInclude(oi => oi.Product)
+                .AsNoTracking()
+                .ToListAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error loading orders: " + ex.Message);
+        }
+
+        isLoading = false;
+    }
+
+    private void ShowOrderDetails(OnlineOrder order) => selectedOrder = order;
+    private void CloseModal() => selectedOrder = null;
+
+    private void PrintInvoice(int orderId)
+    {
+        NavigationManager.NavigateTo($"/print-invoice-Online/{orderId}", forceLoad: true);
+    }
+
+    private string GetStatusBadgeClass(string status)
+    {
+        return status switch
+        {
+            "قيد التنفيذ" => "bg-primary text-white",
+            "تم تأكيد الطلب" => "bg-primary text-white",
+            "خرج للتسليم" => "bg-info text-white",
+            "تم التسليم" => "bg-success text-white",
+            "تم رفض الطلب" => "bg-danger text-white",
+            "ملغي" => "bg-danger text-white",
+            _ => "bg-secondary text-white"
+        };
+    }
+
+    private async Task DeleteOrder(int orderId)
+    {
+        var confirm = await JSRuntime.InvokeAsync<bool>("confirm", "هل أنت متأكد من حذف هذا الطلب؟ هذا الإجراء لا يمكن التراجع عنه.");
+        if (!confirm) return;
+
+        message = null;
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var order = await db.OnlineOrders
+                .Include(o => o.OrderItems)
+                .FirstOrDefaultAsync(o => o.OnlineOrderId == orderId);
+
+            if (order == null)
+            {
+                message = "لم يتم العثور على الطلب.";
+                messageType = "alert-danger";
+                StateHasChanged();
+                return;
+            }
+
+            if (order.OrderItems != null && order.OrderItems.Any())
+            {
+                db.RemoveRange(order.OrderItems);
+            }
+
+            db.Remove(order);
+            await db.SaveChangesAsync();
+
+            orders.RemoveAll(o => o.OnlineOrderId == orderId);
+
+            message = "تم حذف الطلب بنجاح.";
+            messageType = "alert-success";
+        }
+        catch (Exception ex)
+        {
+            message = "حدث خطأ أثناء حذف الطلب: " + ex.Message;
+            messageType = "alert-danger";
+        }
+
+        StateHasChanged();
+    }
+}

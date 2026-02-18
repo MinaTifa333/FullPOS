@@ -1,0 +1,83 @@
+﻿@page "/invoice/print1/{InvoiceId:int}"
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services
+@using Microsoft.EntityFrameworkCore
+@inject ApplicationDbContext Db
+@inject IJSRuntime JSRuntime
+@inject QRCodeService QRCodeService
+
+@code {
+    [Parameter] public int InvoiceId { get; set; }
+    private Invoice? invoice;
+    private bool isLoaded = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        invoice = await Db.Invoices
+            .Include(i => i.Customer)
+            .Include(i => i.InvoiceItems).ThenInclude(ii => ii.Product)
+            .FirstOrDefaultAsync(i => i.InvoiceId == InvoiceId);
+
+        isLoaded = true;
+    }
+
+    private async Task PrintInvoice()
+    {
+        await JSRuntime.InvokeVoidAsync("print");
+    }
+}
+
+@if (!isLoaded)
+{
+    <p class="text-muted">جاري تحميل الفاتورة...</p>
+}
+else if (invoice == null)
+{
+    <div class="alert alert-danger">لم يتم العثور على الفاتورة.</div>
+}
+else
+{
+    <div style="direction: rtl; padding: 40px;" dir="rtl">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3 class="text-center w-100">فاتورة بيع</h3>
+            <button class="btn btn-outline-primary btn-sm d-print-none" @onclick="PrintInvoice">
+                <i class="bi bi-printer"></i> طباعة الفاتورة
+            </button>
+        </div>
+
+        <hr />
+        <p><strong>رقم الفاتورة:</strong> @invoice.InvoiceId</p>
+        <p><strong>التاريخ:</strong> @invoice.InvoiceDate.ToString("yyyy-MM-dd HH:mm")</p>
+        <p><strong>العميل:</strong> @invoice.Customer?.Name ?? "نقدي"</p>
+
+        <table class="table table-bordered mt-4">
+            <thead class="table-light">
+                <tr>
+                    <th>المنتج</th>
+                    <th>الكمية</th>
+                    <th>السعر</th>
+                    <th>الإجمالي</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in invoice.InvoiceItems)
+                {
+                    <tr>
+                        <td>@item.Product?.Name</td>
+                        <td>@item.Quantity</td>
+                        <td>@item.UnitPrice.ToString("N2")</td>
+                        <td>@item.Total.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="mt-4 text-end">
+            <p><strong>الإجمالي:</strong> @invoice.TotalAmount.ToString("N2") ج.م</p>
+            <p><strong>الخصم:</strong> @invoice.DiscountAmount.ToString("N2") ج.م</p>
+            <p><strong>الضريبة (@invoice.TaxPercent%):</strong> @((invoice.TotalAmount - invoice.DiscountAmount) * invoice.TaxPercent / 100).ToString("N2") ج.م</p>
+            <h4><strong>الصافي:</strong> @invoice.NetAmount.ToString("N2") ج.م</h4>
+        </div>
+    </div>
+}

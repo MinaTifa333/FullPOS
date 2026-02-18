@@ -1,0 +1,201 @@
+﻿@page "/dashboard/sales"
+@using FullPos.Services
+@inject InvoiceService InvoiceService
+@inject OutletService OutletService
+@using FullPos.Services.DTO
+@rendermode InteractiveServer
+
+<RadzenText TextStyle="TextStyle.H4" TagName="TagName.H1" Class="my-4">لوحة تحكم المبيعات</RadzenText>
+
+<!-- Filters Card -->
+<RadzenCard Style="padding: 20px; margin-bottom: 20px;">
+    <RadzenStack Orientation="Radzen.Orientation.Horizontal" Gap="1rem" Wrap="FlexWrap.Wrap" JustifyContent="JustifyContent.Start" AlignItems="AlignItems.Center">
+        <RadzenLabel Text="الفرع:" />
+        <RadzenDropDown Data="@outlets"
+                        TextProperty="Name"
+                        ValueProperty="OutletId"
+                        @bind-Value="@selectedOutlet"
+                        Placeholder="كل الفروع"
+                        Style="width: 250px;"
+                        AllowFiltering="true" />
+
+        <RadzenLabel Text="الفترة:" />
+        <RadzenDropDown Data="@periods"
+                        @bind-Value="@selectedPeriod"
+                        Style="width: 200px;" />
+
+        @if (selectedPeriod == "Month")
+        {
+            <RadzenDatePicker @bind-Value="@selectedMonth"
+                              DateFormat="MM/yyyy"
+                              ShowTime="false"
+                              Style="width: 180px;" />
+        }
+        @if (selectedPeriod == "Year")
+        {
+            <RadzenNumeric @bind-Value="@selectedYear"
+                           Style="width: 150px;"
+                           Min="2000"
+                           Max="2100" />
+        }
+
+        <RadzenButton Text="تحديث"
+                      Icon="refresh"
+                      ButtonStyle="ButtonStyle.Primary"
+                      Click="@LoadData"
+                      IsBusy="@isLoading" />
+    </RadzenStack>
+</RadzenCard>
+
+<!-- Loading Indicator -->
+@if (isLoading)
+{
+    <RadzenProgressBar Visible="true" Style="margin-bottom: 20px;" Mode="ProgressBarMode.Indeterminate" />
+}
+
+<!-- KPIs -->
+<RadzenRow Gap="1.5rem">
+    <RadzenColumn SizeMD="4" SizeSM="6" Size="12">
+        <RadzenCard Style="height: 160px; text-align: center; display: flex; align-items: center; justify-content: center;">
+            <div>
+                <RadzenIcon Icon="attach_money" Style="font-size: 48px; color: #4CAF50;" />
+                <RadzenText TextStyle="TextStyle.Subtitle1" Class="mt-2">إجمالي المبيعات</RadzenText>
+                <RadzenText TextStyle="TextStyle.H3" Class="mt-1">@kpi.TotalSales.ToString("N0")</RadzenText>
+            </div>
+        </RadzenCard>
+    </RadzenColumn>
+
+    <RadzenColumn SizeMD="4" SizeSM="6" Size="12">
+        <RadzenCard Style="height: 160px; text-align: center; display: flex; align-items: center; justify-content: center;">
+            <div>
+                <RadzenIcon Icon="receipt_long" Style="font-size: 48px; color: #2196F3;" />
+                <RadzenText TextStyle="TextStyle.Subtitle1" Class="mt-2">عدد الفواتير</RadzenText>
+                <RadzenText TextStyle="TextStyle.H3" Class="mt-1">@kpi.InvoiceCount.ToString("N0")</RadzenText>
+            </div>
+        </RadzenCard>
+    </RadzenColumn>
+
+    <RadzenColumn SizeMD="4" SizeSM="6" Size="12">
+        <RadzenCard Style="height: 160px; text-align: center; display: flex; align-items: center; justify-content: center;">
+            <div>
+                <RadzenIcon Icon="calculate" Style="font-size: 48px; color: #9C27B0;" />
+                <RadzenText TextStyle="TextStyle.Subtitle1" Class="mt-2">متوسط الفاتورة</RadzenText>
+                <RadzenText TextStyle="TextStyle.H3" Class="mt-1">@kpi.AvgInvoice.ToString("N0")</RadzenText>
+            </div>
+        </RadzenCard>
+    </RadzenColumn>
+</RadzenRow>
+
+<br />
+
+<!-- Daily Sales Chart -->
+<RadzenCard Style="margin-bottom: 20px;">
+    <RadzenText TextStyle="TextStyle.Subtitle1" Class="px-4 pt-3">المبيعات اليومية</RadzenText>
+    <RadzenChart Style="height: 400px;">
+        <RadzenColumnSeries Data="@dailySales"
+                            CategoryProperty="Label"
+                            ValueProperty="Total"
+                            Title="المبيعات"
+                            Fill="#2196F3"
+                            Stroke="#1976D2" />
+        <RadzenCategoryAxis Padding="30" Formatter="@FormatDateLabel" />
+        <RadzenValueAxis Formatter="@FormatAsCurrency">
+            <RadzenGridLines Visible="true" />
+            <!-- احذف هذا السطر -->
+            <!-- <RadzenTicks TextStyle="TextStyle.Body2" /> -->
+        </RadzenValueAxis>
+        <RadzenLegend Position="LegendPosition.Bottom" />
+        <RadzenTooltip />
+    </RadzenChart>
+</RadzenCard>
+
+<br />
+
+<!-- Outlet Sales Table -->
+<RadzenCard>
+    <RadzenText TextStyle="TextStyle.Subtitle1" Class="px-4 pt-3">المبيعات حسب الفرع</RadzenText>
+    <RadzenDataGrid Data="@outletSales"
+                    TItem="OutletSalesDto"
+                    AllowSorting="true"
+                    AllowPaging="true"
+                    PageSize="10"
+                    Style="margin: 20px;">
+        <Columns>
+            <RadzenDataGridColumn TItem="OutletSalesDto" Property="OutletName" Title="الفرع" Width="300px" />
+            <RadzenDataGridColumn TItem="OutletSalesDto" Property="TotalSales" Title="إجمالي المبيعات" TextAlign="TextAlign.End">
+                <Template Context="data">
+                    <strong>@data.TotalSales.ToString("N0")</strong>
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    List<Outlet> outlets = new();
+    int? selectedOutlet;
+    List<string> periods = new() { "Today", "7Days", "30Days", "Month", "Year" };
+    string selectedPeriod = "Today";
+    DateTime selectedMonth = DateTime.Today;
+    int selectedYear = DateTime.Today.Year;
+
+    SalesKpiDto kpi = new();
+    List<SalesChartDto> dailySales = new();
+    List<OutletSalesDto> outletSales = new();
+
+    bool isLoading = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        outlets = await OutletService.GetAllOutletAsync();
+        await LoadData();
+    }
+
+    async Task LoadData()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        DateTime from = selectedPeriod switch
+        {
+            "Today" => DateTime.Today,
+            "7Days" => DateTime.Today.AddDays(-6),
+            "30Days" => DateTime.Today.AddDays(-29),
+            "Month" => new DateTime(selectedMonth.Year, selectedMonth.Month, 1),
+            "Year" => new DateTime(selectedYear, 1, 1),
+            _ => DateTime.Today
+        };
+
+        DateTime to = selectedPeriod switch
+        {
+            "Today" => DateTime.Now,
+            "7Days" => DateTime.Now,
+            "30Days" => DateTime.Now,
+            "Month" => from.AddMonths(1).AddSeconds(-1),
+            "Year" => from.AddYears(1).AddSeconds(-1),
+            _ => DateTime.Now
+        };
+
+        kpi = await InvoiceService.GetSalesKpiAsync(from, to, selectedOutlet);
+        dailySales = await InvoiceService.GetDailySalesAsync(from, to, selectedOutlet);
+        outletSales = await InvoiceService.GetSalesByOutletAsync(from, to);
+
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    string FormatAsCurrency(object value)
+    {
+        if (value is double d) return d.ToString("N0");
+        if (value is decimal dec) return dec.ToString("N0");
+        if (value is int i) return i.ToString("N0");
+        return value?.ToString() ?? "0";
+    }
+
+    string FormatDateLabel(object value)
+    {
+        if (value is DateTime dt)
+            return dt.ToString("dd MMM");
+        return value?.ToString() ?? "";
+    }
+}

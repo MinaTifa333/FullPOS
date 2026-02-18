@@ -1,0 +1,37 @@
+﻿@using FullPos.Data
+@using FullPos.Models
+@using Radzen
+@using Radzen.Blazor
+@inject DialogService DialogService
+@using Microsoft.EntityFrameworkCore
+
+<div class="card border-0 shadow-sm p-4" style="max-width: 500px; margin: auto;" dir="rtl">
+    <div class="card-header bg-primary text-white text-center rounded-2 mb-3">
+        <h5 class="mb-0 fw-bold">معلومات الصنف</h5>
+    </div>
+
+    <RadzenTemplateForm Data="@Model" TItem="Category" Submit="@OnSubmit">
+        <ChildContent>
+            <div class="mb-3">
+                <RadzenLabel Text="اسم الصنف" />
+                <RadzenTextBox @bind-Value="Model.Name" Name="Name" Style="width:100%" />
+                <RadzenRequiredValidator Text="مطلوب" Component="Name" Style="color:red;" />
+            </div>
+
+            <div class="text-center mt-4">
+                <RadzenButton Text="حفظ" Icon="save" Type="Submit" Style="background-color:#0d6efd; color:white;" />
+                <RadzenButton Text="إلغاء" Icon="cancel" ButtonStyle="ButtonStyle.Secondary"
+                              Click="@(args => DialogService.Close(null))" Style="margin-right: 10px;" />
+            </div>
+        </ChildContent>
+    </RadzenTemplateForm>
+</div>
+
+@code {
+    [Parameter] public Category Model { get; set; } = new();
+
+    void OnSubmit(Category category)
+    {
+        DialogService.Close(category);
+    }
+}

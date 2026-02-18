@@ -1,0 +1,17 @@
+﻿@using Radzen
+@using Radzen.Blazor
+@inject DialogService DialogService
+
+<div class="alert-box text-center" dir="ltr">
+    <h4 class="text-danger fw-bold">@Message</h4>
+    <RadzenButton Text="موافق" ButtonStyle="ButtonStyle.Danger" Click="Close" Style="margin-top: 20px;" />
+</div>
+
+@code {
+    [Parameter] public string Message { get; set; } = "";
+
+    void Close()
+    {
+        DialogService.Close();
+    }
+}

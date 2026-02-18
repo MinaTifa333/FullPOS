@@ -1,0 +1,272 @@
+﻿@page "/tifaa"
+@using FullPos.Services
+@using FullPos.Services.DTO
+@using Radzen
+@using Radzen.Blazor
+@using System.Globalization
+@inject InvoiceService InvoiceService
+@inject PurchaseInvoiceService PurchaseInvoiceService
+@inject ProductService ProductService
+@inject CustomerService CustomerService
+@inject CheckService CheckService
+@inject CartService CartService
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@implements IDisposable
+@rendermode InteractiveServer
+
+<PageTitle>لوحة التحكم</PageTitle>
+
+<RadzenContent Container="main" class="p-4">
+    <!-- Header مع فلتر التاريخ -->
+    <RadzenRow class="mb-4">
+        <RadzenColumn Size="12">
+            <RadzenCard class="bg-light">
+                <h3 class="text-center mb-3">لوحة التحكم - ملخص الأداء</h3>
+
+                <RadzenRow>
+                    <RadzenColumn Size="6">
+                        <RadzenDatePicker @bind-Value="fromDate"
+                                          Placeholder="من تاريخ"
+                                          DateFormat="dd/MM/yyyy"
+                                          Culture="@(new CultureInfo("ar-EG"))"
+                                          class="w-100" />
+                    </RadzenColumn>
+
+                    <RadzenColumn Size="6">
+                        <RadzenDatePicker @bind-Value="toDate"
+                                          Placeholder="إلى تاريخ"
+                                          DateFormat="dd/MM/yyyy"
+                                          Culture="@(new CultureInfo("ar-EG"))"
+                                          class="w-100" />
+                    </RadzenColumn>
+                </RadzenRow>
+
+                <RadzenButton Text="تحديث" Click="LoadData" class="mt-2 float-end" />
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- قسم الملخص (Cards) -->
+    <RadzenRow class="mb-4">
+        <!-- إجمالي المبيعات -->
+        <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+            <RadzenCard class="text-center h-100" style="background: linear-gradient(135deg, #007bff, #0056b3); color: white;">
+                <RadzenIcon Icon="trending_up" Size="48" />
+                <h4 class="text-white mt-2">@salesKpi.TotalSales.ToString("N2", CultureInfo.CurrentCulture) ج.م</h4>
+                <p class="mb-0">إجمالي المبيعات</p>
+                <small>@salesKpi.InvoiceCount فاتورة</small>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <!-- إجمالي المشتريات -->
+        <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+            <RadzenCard class="text-center h-100" style="background: linear-gradient(135deg, #28a745, #1e7e34); color: white;">
+                <RadzenIcon Icon="inventory_2" Size="48" />
+                <h4 class="text-white mt-2">@purchaseKpi.TotalPurchases.ToString("N2", CultureInfo.CurrentCulture) ج.م</h4>
+                <p class="mb-0">إجمالي المشتريات</p>
+                <small>@purchaseKpi.InvoiceCount فاتورة</small>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <!-- عدد المنتجات المنخفضة -->
+        <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+            <RadzenCard class="text-center h-100" style="background: linear-gradient(135deg, #ffc107, #e0a800); color: black;">
+                <RadzenIcon Icon="warning" Size="48" />
+                <h4 class="text-dark mt-2">@lowStockProducts.Count</h4>
+                <p class="mb-0">منتجات منخفضة المخزون</p>
+                <small>تحتاج إعادة تعبئة</small>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <!-- الشيكات المستحقة -->
+        <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+            <RadzenCard class="text-center h-100" style="background: linear-gradient(135deg, #dc3545, #c82333); color: white;">
+                <RadzenIcon Icon="schedule" Size="48" />
+                <h4 class="text-white mt-2">@dueChecks.Count</h4>
+                <p class="mb-0">شيكات مستحقة</p>
+                <small>إجمالي: @dueChecks.Sum(c => c.Amount).ToString("N2", CultureInfo.CurrentCulture) ج.م</small>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- قسم المخططات (Charts) -->
+    <RadzenRow class="mb-4">
+        <RadzenColumn SizeMD="6" SizeSM="12">
+            <RadzenCard>
+                <h5 class="mb-3">مبيعات يومية</h5>
+                <RadzenLineChart Data="@dailySales"
+                                 LineType="LineType.Line"
+                                 Title="المبيعات"
+                                 ValueProperty="Total"
+                                 CategoryProperty="Label"
+                                 XAxisTitle="التاريخ"
+                                 YAxisTitle="المبلغ (ج.م)"
+                                 Class="w-100"
+                                 Style="height: 300px;" />
+            </RadzenCard>
+        </RadzenColumn>
+
+        <RadzenColumn SizeMD="6" SizeSM="12">
+            <RadzenCard>
+                <h5 class="mb-3">مشتريات يومية</h5>
+                <RadzenLineChart Data="@dailyPurchases"
+                                 LineType="LineType.Line"
+                                 Title="المشتريات"
+                                 ValueProperty="Total"
+                                 CategoryProperty="Label"
+                                 XAxisTitle="التاريخ"
+                                 YAxisTitle="المبلغ (ج.م)"
+                                 Class="w-100"
+                                 Style="height: 300px;" />
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- قسم التفاصيل (Grids) -->
+    <RadzenRow class="mb-4">
+        <!-- أفضل المنتجات المباعة -->
+        <RadzenColumn SizeMD="6" SizeSM="12">
+            <RadzenCard>
+                <h5 class="mb-3">أفضل المنتجات المباعة (الأسبوع الماضي)</h5>
+                <RadzenDataGrid @ref="topProductsGrid"
+                                Data="@topProducts"
+                                TItem="TopProductDto"
+                                AllowPaging="true"
+                                PageSize="5"
+                                AllowSorting="true"
+                                Class="w-100">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="TopProductDto" Property="ProductName" Title="اسم المنتج" />
+                        <RadzenDataGridColumn TItem="TopProductDto" Property="QuantitySold" Title="الكمية المباعة" />
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenColumn>
+
+        <!-- المنتجات منخفضة المخزون -->
+        <RadzenColumn SizeMD="6" SizeSM="12">
+            <RadzenCard>
+                <h5 class="mb-3">منتجات منخفضة المخزون</h5>
+                <RadzenDataGrid @ref="lowStockGrid"
+                                Data="@lowStockProducts"
+                                TItem="LowStockProductDto"
+                                AllowPaging="true"
+                                PageSize="5"
+                                AllowSorting="true"
+                                Class="w-100">
+                    <Columns>
+                        <RadzenDataGridColumn TItem="LowStockProductDto" Property="ProductName" Title="اسم المنتج" />
+                        <RadzenDataGridColumn TItem="LowStockProductDto" Property="QuantityInStock" Title="الكمية الإجمالية" />
+                        <RadzenDataGridColumn TItem="LowStockProductDto" Title="تفاصيل الفروع">
+                            <Template Context="data">
+                                <RadzenText Text="@string.Join(", ", data.OutletDetails)" />
+                            </Template>
+                        </RadzenDataGridColumn>
+                    </Columns>
+                </RadzenDataGrid>
+            </RadzenCard>
+        </RadzenColumn>
+    </RadzenRow>
+
+    <!-- جدول الشيكات المستحقة (تحذيري) -->
+    @if (dueChecks.Any())
+    {
+        <RadzenRow class="mt-4">
+            <RadzenColumn Size="12">
+                <RadzenCard class="bg-danger text-white">
+                    <h5 class="mb-3">الشيكات المستحقة (تحذير!)</h5>
+                    <RadzenDataGrid Data="@dueChecks" 
+                                    TItem="Payment" 
+                                    AllowPaging="true" 
+                                    PageSize="5"
+                                    AllowSorting="true">
+                        <Columns>
+                            <RadzenDataGridColumn TItem="Payment" Property="ChequeNumber" Title="رقم الشيك" />
+                            <RadzenDataGridColumn TItem="Payment" Property="ChequeDueDate" 
+                                                  Title="تاريخ الاستحقاق" 
+                                                  FormatString="dd/MM/yyyy" />
+                            <RadzenDataGridColumn TItem="Payment" Property="Amount" 
+                                                  Title="المبلغ" 
+                                                  FormatString="N2" />
+                            <RadzenDataGridColumn TItem="Payment" Title="العميل">
+                                <Template Context="data">
+                                    @(data.Invoice?.Customer?.Name ?? "غير معروف")
+                                </Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                </RadzenCard>
+            </RadzenColumn>
+        </RadzenRow>
+    }
+</RadzenContent>
+
+@code {
+    private SalesKpiDto salesKpi = new();
+    private PurchaseKpiDto purchaseKpi = new();
+    private List<SalesChartDto> dailySales = new();
+    private List<PurchaseChartDto> dailyPurchases = new();
+    private List<TopProductDto> topProducts = new();
+    private List<LowStockProductDto> lowStockProducts = new();
+    private List<Payment> dueChecks = new();
+
+    private DateTime fromDate = DateTime.Today.AddMonths(-1); // الشهر الماضي
+    private DateTime toDate = DateTime.Today;
+
+    private RadzenDataGrid<TopProductDto>? topProductsGrid;
+    private RadzenDataGrid<LowStockProductDto>? lowStockGrid;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        try
+        {
+            // تحميل KPIs
+            salesKpi = await InvoiceService.GetSalesKpiAsync(fromDate, toDate);
+
+            // ملاحظة: تم تمرير null لـ outletId لأن الداشبورد يعرض بيانات عامة (غير مقيدة بفرع)
+            purchaseKpi = await PurchaseInvoiceService.GetPurchaseKpiAsync(fromDate, toDate, null);
+
+            // تحميل مخططات يومية
+            dailySales = await InvoiceService.GetDailySalesAsync(fromDate, toDate);
+
+            dailyPurchases = await PurchaseInvoiceService.GetDailyPurchasesAsync(fromDate, toDate, null);
+
+            // أفضل المنتجات المباعة
+            topProducts = await InvoiceService.GetTopSellingProductsAsync(5);
+
+            // منتجات منخفضة المخزون
+            lowStockProducts = await ProductService.GetGroupedLowStockAsync(10);
+
+            // شيكات مستحقة (تصحيح مقارنة DateOnly? مع DateTime)
+            var allChecks = await CheckService.GetChecksAsync();
+
+            var today = DateTime.Today;
+            var sevenDaysLater = today.AddDays(7);
+
+            dueChecks = allChecks
+                .Where(c => !c.IsPaid &&
+                            c.ChequeDueDate.HasValue &&
+                            c.ChequeDueDate.Value.ToDateTime(TimeOnly.MinValue) >= today &&
+                            c.ChequeDueDate.Value.ToDateTime(TimeOnly.MinValue) <= sevenDaysLater)
+                .ToList();
+
+            StateHasChanged();
+            NotificationService.Notify(NotificationSeverity.Success, "تم تحديث البيانات بنجاح!");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "خطأ في تحميل البيانات: " + ex.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        // تنظيف إذا لزم الأمر (غير مطلوب حاليًا)
+    }
+}

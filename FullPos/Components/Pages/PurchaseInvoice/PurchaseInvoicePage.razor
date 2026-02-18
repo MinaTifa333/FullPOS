@@ -1,0 +1,836 @@
+﻿@page "/purchase-invoice"
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Shared.Alert
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NotificationService NotificationService
+@inject NavigationManager NavigationManager
+@inject DialogService DialogService
+@inject NavigationManager Navigation
+@inject IJSRuntime JSRuntime
+@inject RoleService RoleService
+@rendermode InteractiveServer
+<PageTitle>فاتورة شراء جديدة | FullPos</PageTitle>
+<div class="invoice-container" dir="rtl">
+    <div class="main-card shadow-lg border-0 rounded-4 overflow-hidden">
+        <!-- Header -->
+        <div class="header-bar bg-gradient-primary text-white p-4">
+            <div class="d-flex justify-content-between align-items-center">
+                <h3 class="mb-0 fw-bold d-flex align-items-center gap-3">
+                    <i class="bi bi-receipt fs-3"></i>
+                    فاتورة شراء جديدة
+                </h3>
+                <div class="d-flex align-items-center gap-3">
+                    <span class="badge bg-white text-primary fw-bold px-3 py-2">
+                        <i class="bi bi-person-circle me-2"></i>@Username
+                    </span>
+                </div>
+            </div>
+        </div>
+        <!-- Outlet Selection -->
+        <div class="p-4 bg-light border-bottom">
+            <div class="row align-items-end">
+                <div class="col-lg-4 col-md-6">
+                    <RadzenLabel Text="الفرع" class="fw-bold text-dark" />
+                    <RadzenDropDown @bind-Value="selectedOutletId"
+                                    Data="@outlets"
+                                    TextProperty="Name"
+                                    ValueProperty="OutletId"
+                                    Placeholder="اختر الفرع..."
+                                    Style="width:100%; height: 48px; font-size: 1rem;"
+                                    Change="@OnOutletSelected"
+                                    Class="shadow-sm" />
+                </div>
+            </div>
+        </div>
+        @if (!isOutletSelected)
+        {
+            <div class="text-center py-5">
+                <i class="bi bi-store fs-1 text-muted mb-3"></i>
+                <h5 class="text-muted">يرجى اختيار الفرع للبدء في إنشاء الفاتورة</h5>
+            </div>
+        }
+        else
+        {
+            <!-- Purchase Info Card -->
+            <div class="p-4">
+                <div class="row g-4 mb-4">
+                    <div class="col-md-4">
+                        <RadzenLabel Text="نوع الشراء" class="fw-bold mb-3" />
+                        <div class="d-flex gap-4 justify-content-center justify-content-md-start">
+                            <RadzenButton Text="تجزئة"
+                                          ButtonStyle="@(purchaseType == "تجزئة" ? ButtonStyle.Primary : ButtonStyle.Light)"
+                                          Click="@(() => purchaseType = "تجزئة")"
+                                          Class="px-5 py-3 fs-6 fw-bold shadow-sm" />
+                            <RadzenButton Text="جملة"
+                                          ButtonStyle="@(purchaseType == "جملة" ? ButtonStyle.Primary : ButtonStyle.Light)"
+                                          Click="@(() => purchaseType = "جملة")"
+                                          Class="px-5 py-3 fs-6 fw-bold shadow-sm" />
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <RadzenLabel Text="طريقة الدفع" class="fw-bold" />
+                        <RadzenDropDown @bind-Value="paymentMethod"
+                                        Data="@paymentMethods"
+                                        Style="width:100%; height: 48px;"
+                                        Change="@(async () => await OnPaymentMethodChanged())"
+                                        Class="shadow-sm" />
+                    </div>
+                    <div class="col-md-4">
+                        <RadzenLabel Text="المورد" class="fw-bold" />
+                        <RadzenDropDown @bind-Value="selectedSupplierId"
+                                        Data="@filteredSuppliers"
+                                        TextProperty="Name"
+                                        ValueProperty="Id"
+                                        AllowClear="false"
+                                        AllowFiltering="true"
+                                        Placeholder="اختر المورد..."
+                                        FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
+                                        Style="width:100%; height: 48px;"
+                                        Class="shadow-sm"
+                                        LoadData="@LoadDataForDropDown"
+                                        Required="true">
+                            <Template Context="supplier">
+                                <div class="d-flex align-items-center">
+                                    <i class="bi bi-person-fill me-2 text-primary"></i>
+                                    @supplier.Name
+                                </div>
+                            </Template>
+                        </RadzenDropDown>
+                        @if (selectedSupplierId <= 0)
+                        {
+                            <small class="text-danger mt-1 d-block">يرجى اختيار المورد</small>
+                        }
+                    </div>
+                </div>
+                <!-- Cheque Details -->
+                @if (showPaymentDetails)
+                {
+                    <div class="alert alert-info border-start border-5 border-primary p-4 rounded-4 mb-4 shadow-sm">
+                        <h6 class="fw-bold text-primary mb-3"><i class="bi bi-credit-card-2-back"></i> تفاصيل الشيك</h6>
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <RadzenLabel Text="رقم الشيك" />
+                                <RadzenTextBox @bind-Value="chequeNumber" Placeholder="مثال: 123456789" />
+                            </div>
+                            <div class="col-md-4">
+                                <RadzenLabel Text="تاريخ الاستحقاق" />
+                                <RadzenDatePicker @bind-Value="chequeDueDate" DateFormat="d/M/yyyy" />
+                            </div>
+                            <div class="col-md-4">
+                                <RadzenLabel Text="المبلغ المدفوع" />
+                                <RadzenNumeric @bind-Value="paymentAmount" Format="N2" />
+                            </div>
+                        </div>
+                    </div>
+                }
+                <!-- Product Search Bar -->
+                <div class="search-bar-container mb-4">
+                    <div class="position-relative">
+                        <input type="text"
+                               @ref="searchInputRef"
+                               @bind="barcodeOrName"
+                               @bind:event="oninput"
+                               @onkeydown="@HandleBarcodeKeyDown"
+                               @onkeydown:preventDefault="false"
+                               placeholder="امسح الباركود أو اكتب اسم المنتج... (اضغط علي العدسة للبحث )"
+                               class="form-control search-input pe-5 shadow-sm"
+                               style="height: 56px; font-size: 1.2rem; border-radius: 50px; padding-right: 60px;"
+                               autocomplete="on"
+                               spellcheck="false" />
+                        <button class="search-btn" @onclick="ProductSearchManual">
+                            <i class="bi bi-search fs-4"></i>
+                        </button>
+                        @if (!string.IsNullOrEmpty(barcodeOrName))
+                        {
+                            <button class="clear-btn" @onclick="ClearSearchBox">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        }
+                    </div>
+                    <div class="text-center mt-2">
+                        <small class="text-muted">
+
+                            <kbd class="bg-primary text-white px-2 py-1 rounded">&#x1F50D;</kbd> اضغط علي العدسة للبحث
+                            <kbd class="bg-success text-white px-2 py-1 rounded">Enter</kbd> للبحث بالباركود
+                        </small>
+                    </div>
+                </div>
+                <!-- Search Results Grid -->
+                @if (searchResults.Any())
+                {
+                    <RadzenCard Class="mb-4 shadow-sm border-0">
+                        <RadzenDataGrid Data="@searchResults" TItem="Product" AllowPaging="true" PageSize="6"
+                                        RowClick="@(args => AddProductToInvoice(args.Data))">
+                            <Columns>
+                                <RadzenDataGridColumn Title="المنتج" Property="Name" Width="40%" />
+                                <RadzenDataGridColumn Title="باركود" Property="Barcode" />
+                                <RadzenDataGridColumn Title="سعر الشراء" Width="120px">
+                                    <Template Context="p">
+                                        <strong class="text-success">@p.PurchasePrice.ToString("N2")</strong>
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn Title="متوفر" Width="100px">
+                                    <Template Context="p">
+                                        <span class="@(p.QuantityInStock > 0 ? "text-success" : "text-danger") fw-bold">
+                                            @p.QuantityInStock
+                                        </span>
+                                    </Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn Title="" Width="80px">
+                                    <Template Context="p">
+                                        <RadzenButton Icon="add_circle"
+                                                      ButtonStyle="ButtonStyle.Success"
+                                                      Shade="Shade.Lighter"
+                                                      Size="Radzen.ButtonSize.ExtraSmall"
+                                                      Click="() => AddProductToInvoice(p)" />
+                                    </Template>
+                                </RadzenDataGridColumn>
+                            </Columns>
+                        </RadzenDataGrid>
+                    </RadzenCard>
+                }
+                <!-- Purchase Items Table -->
+                @if (purchaseInvoiceItems.Any())
+                {
+                    <div class="items-counter mb-3">
+                        <span class="badge bg-dark fs-6 px-4 py-2">
+                            <i class="bi bi-cart4 me-2"></i>
+                            عدد الأصناف: <strong>@purchaseInvoiceItems.Count</strong>
+                        </span>
+                    </div>
+                    <div class="table-responsive shadow-sm rounded-3 overflow-hidden">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="bg-gradient-dark text-white">
+                                <tr>
+                                    <th>المنتج</th>
+                                    <th class="text-center" style="width: 130px;">الكمية</th>
+                                    <th class="text-center" style="width: 160px;">سعر الوحدة</th>
+                                    <th class="text-center">الإجمالي</th>
+                                    <th class="text-center" style="width: 70px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in purchaseInvoiceItems)
+                                {
+                                    <tr class="table-row-hover">
+                                        <td class="fw-bold">@item.Product?.Name</td>
+                                        <td>
+                                            <input type="number" class="form-control form-control-sm text-center"
+                                                   min="1"
+                                                   @bind="item.Quantity"
+                                                   @bind:event="oninput"
+                                                   @onchange="() => UpdateItemTotal(item)" />
+                                        </td>
+                                        <td>
+                                            <RadzenNumeric @bind-Value="item.UnitPrice"
+                                                           TValue="decimal"
+                                                           Min="0"
+                                                           Format="N2"
+                                                           Style="width: 130px;"
+                                                           Class="form-control form-control-sm text-center"
+                                                           Change="@(() => UpdateItemTotal(item))"
+                                                           ShowUpDown="false" />
+                                        </td>
+                                        <td class="text-primary fw-bold fs-5">@item.Total.ToString("N2")</td>
+                                        <td>
+                                            <button class="btn btn-sm btn-outline-danger border-0"
+                                                    @onclick="() => RemoveItem(item)">
+                                                <i class="bi bi-trash3"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot class="bg-light fw-bold">
+                                <tr>
+                                    <td colspan="3" class="text-start">المجموع</td>
+                                    <td class="text-primary fs-4">@totalAmount.ToString("N2")</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                }
+                <!-- Totals & Payment Summary -->
+                <div class="row mt-4">
+                    <div class="col-lg-5 ms-auto">
+                        <div class="summary-card p-4 rounded-4 shadow-sm border">
+                            <h5 class="text-dark fw-bold mb-4 text-center"><i class="bi bi-calculator me-2"></i>ملخص الفاتورة</h5>
+                            <div class="d-flex justify-content-between mb-3">
+                                <span>الخصم (%)</span>
+                                <RadzenNumeric @bind-Value="discountPercent" TValue="decimal" Min="0" Max="100" Style="width: 100px;" Change="@(() => discountAmount = 0)" />
+                            </div>
+                            <div class="d-flex justify-content-between mb-3">
+                                <span>أو خصم ثابت</span>
+                                <RadzenNumeric @bind-Value="discountAmount" TValue="decimal" Min="0" Max="@totalAmount" Style="width: 120px;" Change="@(() => discountPercent = 0)" />
+                            </div>
+                            <div class="d-flex justify-content-between mb-3">
+                                <span>الضريبة (%)</span>
+                                <RadzenNumeric @bind-Value="taxPercent" TValue="decimal" Min="0" Max="100" Style="width: 100px;" />
+                            </div>
+                            <hr class="my-4 border-dark">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h5 class="mb-0">الصافي</h5>
+                                <h4 class="text-primary mb-0 fw-bold">@netAmount.ToString("N2") جنيه</h4>
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <span class="fw-bold">المدفوع</span>
+                                <RadzenNumeric @bind-Value="paymentAmount" TValue="decimal" Min="0" Max="@netAmount" Style="width: 140px;" Class="fs-5" Disabled="@(paymentMethod == "اجل")" />
+                            </div>
+                            <div class="d-flex justify-content-between align-items-center p-3 bg-light rounded-3">
+                                <h6 class="mb-0 text-danger fw-bold">المتبقي</h6>
+                                <h4 class="mb-0 text-danger fw-bold">@remainingAmount.ToString("N2")</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Action Buttons -->
+                <div class="d-flex justify-content-center gap-3 flex-wrap mt-5 pb-4">
+                    <RadzenButton Text="حفظ الفاتورة"
+                                  Icon="save"
+                                  ButtonStyle="ButtonStyle.Success"
+                                  Size="Radzen.ButtonSize.Large"
+                                  Disabled="@(purchaseInvoiceItems.Count == 0 || selectedSupplierId <= 0)"
+                                  Click="@(() => SavePurchaseInvoiceAsync(false))"
+                                  Class="px-5 py-3 fs-5 fw-bold shadow" />
+                    <RadzenButton Text="حفظ وطباعة"
+                                  Icon="save"
+                                  ButtonStyle="ButtonStyle.Warning"
+                                  Size="Radzen.ButtonSize.Large"
+                                  Disabled="@(purchaseInvoiceItems.Count == 0 || selectedSupplierId <= 0)"
+                                  Click="@SaveAndPrintPurchaseInvoice"
+                                  Class="px-5 py-3 fs-5 fw-bold shadow" />
+                    <RadzenButton Text="إلغاء"
+                                  Icon="cancel"
+                                  ButtonStyle="ButtonStyle.Light"
+                                  Size="Radzen.ButtonSize.Large"
+                                  Click="@Cancel"
+                                  Class="px-5 py-3 fs-5" />
+                </div>
+            </div>
+        }
+    </div>
+</div>
+<style>
+    .invoice-container {
+        background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+        min-height: 100vh;
+        padding: 20px 10px;
+    }
+
+    .main-card {
+        max-width: 1100px;
+        margin: auto;
+        background: white;
+        border-radius: 20px;
+        overflow: hidden;
+    }
+
+    .header-bar {
+        background: linear-gradient(90deg, #0d6efd, #0a58ca) !important;
+    }
+
+    .search-bar-container .search-input {
+        padding-right: 60px !important;
+        border-radius: 50px !important;
+        border: 2px solid #dee2e6;
+    }
+
+    .search-btn, .clear-btn {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        background: none;
+        border: none;
+        font-size: 1.4rem;
+        color: #6c757d;
+        cursor: pointer;
+        z-index: 10;
+    }
+
+    .search-btn {
+        right: 15px;
+    }
+
+    .clear-btn {
+        left: 20px;
+    }
+
+    .table-row-hover:hover {
+        background-color: #f1f3f5 !important;
+        transition: all 0.2s;
+    }
+
+    .summary-card {
+        background: linear-gradient(145deg, #ffffff, #f8f9fa);
+        border: 1px solid #e0e0e0;
+    }
+
+    .bg-gradient-primary {
+        background: linear-gradient(90deg, #0d6efd, #6610f2) !important;
+    }
+
+    .bg-gradient-dark {
+        background: linear-gradient(90deg, #212529, #343a40) !important;
+    }
+
+    .badge {
+        border-radius: 50px;
+    }
+</style>
+@code {
+    private List<Supplier> suppliers = new();
+    private List<Supplier> filteredSuppliers = new();
+    private List<Product> searchResults = new();
+    private List<PurchaseInvoiceItem> purchaseInvoiceItems = new();
+    private List<Outlet> outlets = new();
+    private List<string> paymentMethods = new() { "كاش", "فيزا", "شيك", "اجل" };
+    private int selectedOutletId = 0;
+    private bool isOutletSelected => selectedOutletId > 0;
+    private string purchaseType = "تجزئة";
+    private string paymentMethod = "كاش";
+    private int selectedSupplierId = 0; // غير nullable → إجباري
+    private string chequeNumber = "";
+    private DateTime? chequeDueDate;
+    private decimal paymentAmount;
+    private bool showPaymentDetails;
+    private decimal discountPercent = 0;
+    private decimal discountAmount = 0;
+    private decimal taxPercent = 0;
+    private string? Username;
+    private decimal totalAmount => purchaseInvoiceItems.Sum(i => i.Total);
+    private decimal netAmount => CalculateNetAmount();
+    private decimal remainingAmount => netAmount - paymentAmount;
+    private string barcodeOrName = "";
+    private ElementReference searchInputRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await Task.Delay(600);
+            await FocusSearchInput();
+            await JSRuntime.InvokeVoidAsync("eval", @"
+                document.addEventListener('keydown', function(e) {
+                    if (e.key === 'F2') {
+                        e.preventDefault();
+                        var input = document.querySelector('.search-input');
+                        if (input) input.focus();
+                    }
+                });
+            ");
+        }
+    }
+
+    private async Task FocusSearchInput()
+    {
+        await JSRuntime.InvokeVoidAsync("eval", "document.querySelector('.search-input')?.focus()");
+    }
+
+    private async Task HandleBarcodeKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(barcodeOrName))
+        {
+            var barcode = barcodeOrName.Trim();
+            await AddProductByBarcodeOnly();
+            await ClearSearchBox();
+            await Task.Delay(100);
+            await FocusSearchInput();
+        }
+    }
+
+    private async Task ProductSearchManual()
+    {
+        if (string.IsNullOrWhiteSpace(barcodeOrName)) return;
+        searchResults.Clear();
+        await using var context = DbFactory.CreateDbContext();
+        var term = barcodeOrName.Trim();
+        if (long.TryParse(term, out _))
+        {
+            var byBarcode = await context.Products
+                .Include(p => p.ProductStocks)
+                .FirstOrDefaultAsync(p => p.Barcode == term);
+            if (byBarcode != null)
+            {
+                byBarcode.QuantityInStock = byBarcode.ProductStocks
+                    .FirstOrDefault(s => s.OutletId == selectedOutletId)?.Quantity ?? 0;
+                searchResults.Add(byBarcode);
+                StateHasChanged();
+                return;
+            }
+        }
+        var products = await context.Products
+            .Include(p => p.ProductStocks)
+            .Where(p => p.Name.Contains(term) || p.Barcode.Contains(term))
+            .Take(15)
+            .ToListAsync();
+        foreach (var p in products)
+        {
+            p.QuantityInStock = p.ProductStocks
+                .FirstOrDefault(s => s.OutletId == selectedOutletId)?.Quantity ?? 0;
+        }
+        searchResults = products;
+        StateHasChanged();
+    }
+
+    private async Task AddProductByBarcodeOnly()
+    {
+        var barcode = barcodeOrName.Trim();
+        if (string.IsNullOrEmpty(barcode)) return;
+        await using var context = DbFactory.CreateDbContext();
+        var product = await context.Products
+            .Include(p => p.ProductStocks)
+            .FirstOrDefaultAsync(p => p.Barcode == barcode);
+        if (product == null)
+        {
+            NotificationService.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "باركود غير صحيح",
+                Detail = $"لا يوجد منتج بالباركود: {barcode}",
+                Duration = 5000
+            });
+            return;
+        }
+        product.QuantityInStock = product.ProductStocks
+            .FirstOrDefault(s => s.OutletId == selectedOutletId)?.Quantity ?? 0;
+        AddProductToInvoice(product);
+        await ClearSearchBox();
+    }
+
+    private async Task ClearSearchBox()
+    {
+        barcodeOrName = "";
+        searchResults.Clear();
+        StateHasChanged();
+        await Task.Delay(100);
+        await FocusSearchInput();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInitialData();
+    }
+
+    private async Task LoadInitialData()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userPrincipal = authState.User;
+        if (userPrincipal.Identity?.IsAuthenticated != true)
+        {
+            NavigationManager.NavigateTo("/Account/Login");
+            return;
+        }
+        var roles = userPrincipal.Claims
+            .Where(c => c.Type == ClaimTypes.Role)
+            .Select(c => c.Value)
+            .ToList();
+        var allPermissions = new List<string>();
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+        var permissions = allPermissions.Distinct().ToList();
+        if (!permissions.Contains("Permissions.purchaseinvoices.View"))
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+        await using var context = DbFactory.CreateDbContext();
+        suppliers = await context.Suppliers.ToListAsync();
+        filteredSuppliers = suppliers;
+        var user = await UserManager.GetUserAsync(userPrincipal);
+        Username = user?.UserName ?? "غير معروف";
+        outlets = await context.UserOutlets
+            .Where(x => x.UserId == user.Id)
+            .Include(x => x.Outlet)
+            .Select(x => x.Outlet)
+            .ToListAsync();
+        if (outlets.Count == 1)
+            selectedOutletId = outlets.First().OutletId;
+        UpdatePaymentDetailsVisibility();
+    }
+
+    private Task OnOutletSelected() => Task.CompletedTask;
+
+    private async Task OnPaymentMethodChanged()
+    {
+        UpdatePaymentDetailsVisibility();
+        if (!showPaymentDetails)
+        {
+            chequeNumber = "";
+            chequeDueDate = null;
+        }
+        paymentAmount = paymentMethod == "اجل" ? 0 : netAmount;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void UpdatePaymentDetailsVisibility()
+    {
+        showPaymentDetails = paymentMethod == "شيك";
+    }
+
+    private void AddProductToInvoice(Product product)
+    {
+        var existing = purchaseInvoiceItems.FirstOrDefault(i => i.ProductId == product.ProductId);
+        decimal unitPrice = product.PurchasePrice;
+        if (existing != null)
+        {
+            existing.Quantity++;
+            existing.UnitPrice = unitPrice;
+            existing.Total = existing.Quantity * existing.UnitPrice;
+            existing.Product = product;
+        }
+        else
+        {
+            purchaseInvoiceItems.Add(new PurchaseInvoiceItem
+            {
+                ProductId = product.ProductId,
+                Product = product,
+                Quantity = 1,
+                UnitPrice = unitPrice,
+                Total = unitPrice
+            });
+        }
+        if (paymentMethod == "كاش" || paymentMethod == "فيزا" || paymentMethod == "شيك")
+        {
+            paymentAmount = netAmount;
+        }
+        StateHasChanged();
+    }
+
+    private void UpdateItemTotal(PurchaseInvoiceItem item)
+    {
+        item.Total = item.Quantity * item.UnitPrice;
+        if (paymentMethod == "كاش" || paymentMethod == "فيزا" || paymentMethod == "شيك")
+        {
+            paymentAmount = netAmount;
+        }
+        StateHasChanged();
+    }
+
+    private void RemoveItem(PurchaseInvoiceItem item)
+    {
+        purchaseInvoiceItems.Remove(item);
+        if (paymentMethod == "كاش" || paymentMethod == "فيزا" || paymentMethod == "شيك")
+        {
+            paymentAmount = netAmount;
+        }
+        StateHasChanged();
+    }
+
+    private decimal CalculateNetAmount()
+    {
+        decimal discount = discountAmount > 0 ? discountAmount : (totalAmount * discountPercent / 100);
+        discount = Math.Min(discount, totalAmount);
+        decimal tax = (totalAmount - discount) * taxPercent / 100;
+        return totalAmount - discount + tax;
+    }
+
+    private async Task<int> SavePurchaseInvoiceAsync(bool printAfterSave = false)
+    {
+        // التحقق من وجود أصناف
+        if (!purchaseInvoiceItems.Any())
+        {
+            NotificationService.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Warning,
+                Summary = "فاتورة فارغة",
+                Detail = "لا يمكن حفظ فاتورة بدون أصناف",
+                Duration = 4000
+            });
+            return 0;
+        }
+
+        // التحقق من اختيار المورد والفرع
+        if (selectedSupplierId <= 0)
+        {
+            NotificationService.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "مورد مطلوب",
+                Detail = "يرجى اختيار المورد قبل حفظ الفاتورة",
+                Duration = 5000
+            });
+            return 0;
+        }
+
+        if (selectedOutletId <= 0)
+        {
+            NotificationService.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "فرع مطلوب",
+                Detail = "يرجى اختيار الفرع",
+                Duration = 5000
+            });
+            return 0;
+        }
+
+        await using var context = DbFactory.CreateDbContext();
+
+        try
+        {
+            // حساب الخصم الفعلي
+            decimal discount = discountAmount > 0
+                ? discountAmount
+                : (totalAmount * discountPercent / 100m);
+            discount = Math.Min(discount, totalAmount); // لا يتجاوز الإجمالي
+
+            // حساب الضريبة على الصافي بعد الخصم
+            decimal taxAmount = (totalAmount - discount) * taxPercent / 100m;
+
+            // الصافي النهائي
+            decimal finalNetAmount = totalAmount - discount + taxAmount;
+
+            // إنشاء الفاتورة
+            var invoice = new PurchaseInvoice
+            {
+                InvoiceDate = DateTime.Now,
+                SupplierId = selectedSupplierId,
+                OutletId = selectedOutletId,
+                TotalAmount = finalNetAmount,           // الصافي النهائي (بعد خصم + ضريبة)
+                DiscountPercent = discountPercent,
+                DiscountAmount = discountAmount,
+                TaxPercent = taxPercent,
+                IsCredit = paymentMethod == "اجل",
+                DueDate = paymentMethod == "اجل"
+                    ? DateOnly.FromDateTime(DateTime.Now.AddDays(30))
+                    : null,
+                Notes = null // يمكنك إضافة حقل ملاحظات لاحقًا
+            };
+
+            context.PurchaseInvoices.Add(invoice);
+
+            // إضافة الأصناف + تحديث المخزون
+            foreach (var item in purchaseInvoiceItems)
+            {
+                var invoiceItem = new PurchaseInvoiceItem
+                {
+                    ProductId = item.ProductId,
+                    Quantity = item.Quantity,
+                    UnitPrice = item.UnitPrice,
+                    Total = item.Quantity * item.UnitPrice
+                };
+                invoice.PurchaseInvoiceItems.Add(invoiceItem);
+
+                // تحديث المخزون
+                var stock = await context.ProductStocks
+                    .FirstOrDefaultAsync(ps => ps.ProductId == item.ProductId && ps.OutletId == selectedOutletId);
+
+                if (stock != null)
+                {
+                    stock.Quantity += item.Quantity;
+                }
+                else
+                {
+                    context.ProductStocks.Add(new ProductStock
+                    {
+                        ProductId = item.ProductId,
+                        OutletId = selectedOutletId,
+                        Quantity = item.Quantity
+                    });
+                }
+            }
+
+            // حفظ الفاتورة أولاً لتوليد PurchaseInvoiceId
+            await context.SaveChangesAsync();
+
+            // الآن بعد أن أصبح لدينا PurchaseInvoiceId → نستطيع إضافة الدفعة
+            if (paymentMethod != "اجل" && paymentAmount > 0)
+            {
+                // جلب أول InvoiceId موجود (للتوافق مع هيكل الدفع الحالي)
+                int dummyInvoiceId = 1;
+                try
+                {
+                    dummyInvoiceId = await context.Invoices
+                        .OrderBy(i => i.InvoiceId)
+                        .Select(i => i.InvoiceId)
+                        .FirstOrDefaultAsync();
+                    if (dummyInvoiceId == 0) dummyInvoiceId = 1;
+                }
+                catch { /* إذا لم يوجد جدول Invoices */ }
+
+                var payment = new Payment
+                {
+                    PurchaseInvoiceId = invoice.PurchaseInvoiceId,   // المهم جدًا
+                    Amount = paymentAmount,
+                    PaymentDate = DateTime.Now,
+                    PaymentType = paymentMethod,
+                    ChequeNumber = paymentMethod == "شيك" ? chequeNumber : null,
+                    ChequeDueDate = paymentMethod == "شيك" && chequeDueDate.HasValue
+                        ? DateOnly.FromDateTime(chequeDueDate.Value)
+                        : null,
+                    IsPaid = true,
+                    InvoiceId = dummyInvoiceId
+                };
+
+                context.Payments.Add(payment);
+                await context.SaveChangesAsync(); // حفظ الدفعة بشكل منفصل
+            }
+
+            // نجاح العملية
+            NotificationService.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Success,
+                Summary = "تم الحفظ بنجاح",
+                Detail = $"تم إنشاء فاتورة الشراء رقم {invoice.PurchaseInvoiceId} بنجاح",
+                Duration = 6000
+            });
+
+            if (printAfterSave)
+                Navigation.NavigateTo($"/purchase-invoices/print/{invoice.PurchaseInvoiceId}");
+            else
+                Navigation.NavigateTo("/purchase-invoices");
+
+            return invoice.PurchaseInvoiceId;
+        }
+        catch (Exception ex)
+        {
+            // تسجيل الخطأ في الكونسول لتسهيل التصحيح
+            Console.WriteLine(ex);
+
+            NotificationService.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "فشل في الحفظ",
+                Detail = ex.InnerException?.Message ?? ex.Message,
+                Duration = 10000
+            });
+
+            return 0;
+        }
+    }
+    private async Task SaveAndPrintPurchaseInvoice()
+    {
+        int invoiceId = await SavePurchaseInvoiceAsync(true);
+        if (invoiceId > 0)
+        {
+            Navigation.NavigateTo($"/purchase-invoices/print/{invoiceId}");
+        }
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/purchase-invoices");
+
+    void LoadDataForDropDown(LoadDataArgs args)
+    {
+        if (string.IsNullOrEmpty(args.Filter))
+        {
+            filteredSuppliers = suppliers;
+        }
+        else
+        {
+            filteredSuppliers = suppliers.Where(s =>
+                (s.Name != null && s.Name.Contains(args.Filter, StringComparison.OrdinalIgnoreCase)) ||
+                (s.Phone != null && s.Phone.Contains(args.Filter, StringComparison.OrdinalIgnoreCase))
+            ).ToList();
+        }
+    }
+}

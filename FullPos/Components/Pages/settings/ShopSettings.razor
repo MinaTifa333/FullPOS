@@ -1,0 +1,365 @@
+﻿@page "/shop-info"
+@using FullPos.Models
+@using FullPos.Services
+@using FullPos.Shared
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Identity
+@using System.Security.Claims
+@inject IShopInfoService ShopInfoService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthStateProvider
+@inject RoleService RoleService
+@inject NotificationService NotificationService
+@inject DarkModeService DarkModeService
+@implements IDisposable
+@rendermode InteractiveServer
+
+<PageTitle>بيانات المنشأة</PageTitle>
+
+<div class="main-wrapper @(DarkModeService.IsDarkMode ? "dark-mode bg-dark text-white" : "bg-light text-dark")">
+    <div class="container py-5" dir="rtl">
+        @if (!CanView)
+        {
+            <div class="alert alert-danger text-center mt-5">
+                🚫 لا تملك صلاحية عرض بيانات المنشأة
+            </div>
+        }
+        else if (!CanEdit)
+        {
+            <div class="alert alert-warning text-center mt-5">
+                ⚠️ يمكنك عرض بيانات المنشأة فقط، ليس لديك صلاحية التعديل
+            </div>
+            <!-- عرض البيانات بدون إمكانية التعديل -->
+            <div class="row justify-content-center mt-4">
+                <div class="col-lg-7 col-md-9">
+                    <div class="card shadow-lg border-0 rounded-4 overflow-hidden">
+                        <div class="card-header bg-gradient-primary text-white py-4">
+                            <h4 class="mb-0 fw-bold text-center">
+                                <i class="bi bi-shop me-3"></i> بيانات المنشأة
+                            </h4>
+                        </div>
+                        <div class="card-body p-5">
+                            @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                            {
+                                <div class="text-center mb-4">
+                                    <img src="@shopInfo.LogoPath" alt="شعار المنشأة" class="rounded-circle shadow-sm" style="width: 140px; height: 140px; object-fit: cover; border: 4px solid #fff;" />
+                                </div>
+                            }
+                            <div class="row g-4">
+                                <div class="col-12">
+                                    <label class="form-label fw-bold">اسم المنشأة</label>
+                                    <p class="form-control-plaintext fs-5">@shopInfo.Name</p>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label fw-bold">العنوان</label>
+                                    <p class="form-control-plaintext fs-5">@shopInfo.Address</p>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label fw-bold">رقم الهاتف</label>
+                                    <p class="form-control-plaintext fs-5 dir-ltr text-start">@shopInfo.Phone</p>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label fw-bold">البريد الإلكتروني</label>
+                                    <p class="form-control-plaintext fs-5 dir-ltr text-start">@shopInfo.Email</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <!-- النموذج الكامل للتعديل (الحالي) -->
+            <div class="row justify-content-center">
+                <div class="col-lg-7 col-md-9">
+                    <div class="card shadow-lg border-0 rounded-4 overflow-hidden">
+                        <div class="card-header bg-gradient-primary text-white py-4">
+                            <h4 class="mb-0 fw-bold text-center">
+                                <i class="bi bi-shop me-3"></i> بيانات المنشأة
+                            </h4>
+                        </div>
+                        <div class="card-body p-5">
+                            @if (isLoading)
+                            {
+                                <div class="text-center my-5">
+                                    <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status">
+                                        <span class="visually-hidden">جارٍ التحميل...</span>
+                                    </div>
+                                    <p class="mt-3 fs-5 text-muted">جارٍ تحميل البيانات...</p>
+                                </div>
+                            }
+                            else
+                            {
+                                <EditForm Model="@shopInfo" OnValidSubmit="SaveShopInfo" class="needs-validation">
+                                    <DataAnnotationsValidator />
+                                    <ValidationSummary class="alert alert-danger rounded-3 mb-4" />
+
+                                    @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                                    {
+                                        <div class="d-flex align-items-center justify-content-center mb-4">
+                                            <div class="text-center">
+                                                <img src="@shopInfo.LogoPath" alt="شعار المنشأة الحالي" class="rounded-circle shadow-sm" style="width: 140px; height: 140px; object-fit: cover; border: 4px solid #fff;" />
+                                                <p class="mt-3 text-muted fw-medium">الشعار الحالي</p>
+                                            </div>
+                                        </div>
+                                    }
+
+                                    <div class="row g-4">
+                                        <div class="col-12">
+                                            <label class="form-label fw-bold text-dark">اسم المنشأة <span class="text-danger">*</span></label>
+                                            <div class="input-group input-group-lg">
+                                                <span class="input-group-text bg-light"><i class="bi bi-shop-window text-primary"></i></span>
+                                                <InputText @bind-Value="shopInfo.Name" class="form-control form-control-lg shadow-sm" placeholder="مثال: سوبر ماركت الأمل" />
+                                            </div>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label fw-bold text-dark">العنوان</label>
+                                            <div class="input-group input-group-lg">
+                                                <span class="input-group-text bg-light"><i class="bi bi-geo-alt text-primary"></i></span>
+                                                <InputText @bind-Value="shopInfo.Address" class="form-control form-control-lg shadow-sm" placeholder="العنوان الكامل للمحل" />
+                                            </div>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label fw-bold text-dark">رقم الهاتف</label>
+                                            <div class="input-group input-group-lg">
+                                                <span class="input-group-text bg-light"><i class="bi bi-telephone text-primary"></i></span>
+                                                <InputText @bind-Value="shopInfo.Phone" class="form-control form-control-lg shadow-sm" placeholder="05xxxxxxxx" />
+                                            </div>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label fw-bold text-dark">البريد الإلكتروني</label>
+                                            <div class="input-group input-group-lg">
+                                                <span class="input-group-text bg-light"><i class="bi bi-envelope text-primary"></i></span>
+                                                <InputText @bind-Value="shopInfo.Email" class="form-control form-control-lg shadow-sm" placeholder="example@domain.com" />
+                                            </div>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label fw-bold text-dark">شعار المنشأة (اختياري)</label>
+                                            <div class="border border-2 border-dashed rounded-4 p-5 text-center bg-light position-relative overflow-hidden"
+                                                 @ondragenter:preventDefault="true"
+                                                 @ondragover:preventDefault="true"
+                                                 @ondrop="HandleDrop"
+                                                 @ondrop:preventDefault="true">
+                                                <InputFile OnChange="UploadLogo" class="position-absolute top-0 start-0 w-100 h-100 opacity-0 cursor-pointer" accept="image/*" />
+                                                <i class="bi bi-cloud-upload fs-1 text-primary mb-3"></i>
+                                                <p class="fw-bold text-dark mb-2">اسحب وأفلت الصورة هنا</p>
+                                                <p class="text-muted mb-3">أو <span class="text-primary fw-bold cursor-pointer">اختر ملف</span></p>
+                                                <small class="text-muted d-block">الحد الأقصى 5 ميجا - الصيغ: JPG, PNG, GIF, WEBP</small>
+                                            </div>
+                                            @if (uploadMessage != null)
+                                            {
+                                                <div class="alert alert-info mt-3 rounded-3">@uploadMessage</div>
+                                            }
+                                            @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                                            {
+                                                <div class="mt-4 p-4 bg-white rounded-4 shadow-sm border">
+                                                    <div class="d-flex align-items-center justify-content-between">
+                                                        <div class="d-flex align-items-center">
+                                                            <img src="@shopInfo.LogoPath" alt="معاينة الشعار" class="rounded shadow-sm me-3" style="width: 80px; height: 80px; object-fit: cover;" />
+                                                            <div>
+                                                                <p class="mb-1 fw-medium">الشعار المرفوع</p>
+                                                                <small class="text-muted">تم رفعه بنجاح</small>
+                                                            </div>
+                                                        </div>
+                                                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-4" @onclick="RemoveLogo">
+                                                            <i class="bi bi-trash me-2"></i> حذف
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                    <div class="d-grid mt-5">
+                                        <button type="submit" class="btn btn-primary btn-lg rounded-pill shadow-sm py-3 fw-bold" disabled="@isSaving">
+                                            @if (isSaving)
+                                            {
+                                                <span class="spinner-border spinner-border-sm me-2" role="status">
+
+                                                جارٍ الحفظ...
+
+                                                </span>
+                                                                        }
+                                            else
+                                            {
+                                                <i class="bi bi-check-lg me-2">
+
+                                                حفظ البيانات
+
+                                                </i>
+                                                                        }
+                                        </button>
+                                    </div>
+                                </EditForm>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+<style>
+    .bg-gradient-primary {
+        background: linear-gradient(135deg, #0d6efd, #0a58ca) !important;
+    }
+
+    .cursor-pointer {
+        cursor: pointer;
+    }
+
+    .dark-mode .card {
+        background-color: #21232e;
+        border-color: #353744;
+    }
+
+    .dark-mode .form-control-plaintext {
+        color: #cfcfd8 !important;
+    }
+</style>
+
+@code {
+    private ShopInfo shopInfo = new();
+    private bool isLoading = true;
+    private bool isSaving = false;
+    private string? uploadMessage;
+
+    private bool CanView = false;
+    private bool CanEdit = false;
+
+    protected override void OnInitialized()
+    {
+        DarkModeService.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (!user.Identity?.IsAuthenticated ?? true)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
+        var allPermissions = new List<string>();
+
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.shopInfo.View");
+        CanEdit = permissions.Contains("Permissions.shopInfo.Edit");
+
+        if (!CanView)
+        {
+            Navigation.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        await LoadShopInfo();
+    }
+
+    private async Task LoadShopInfo()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+
+        isLoading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await DarkModeService.InitializeAsync();
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        DarkModeService.OnChange -= StateHasChanged;
+    }
+
+    private async Task SaveShopInfo()
+    {
+        if (!CanEdit) return;
+
+        isSaving = true;
+        StateHasChanged();
+
+        await ShopInfoService.SaveShopInfoAsync(shopInfo);
+        NotificationService.Notify(NotificationSeverity.Success, "تم حفظ بيانات المنشأة بنجاح!");
+
+        isSaving = false;
+    }
+
+    private async Task UploadLogo(InputFileChangeEventArgs e)
+    {
+        if (!CanEdit) return;
+
+        uploadMessage = null;
+        var file = e.File;
+        if (file == null) return;
+
+        if (file.Size > 5 * 1024 * 1024)
+        {
+            uploadMessage = "حجم الملف كبير جدًا! الحد الأقصى 5 ميجا";
+            return;
+        }
+
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (!new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp" }.Contains(ext))
+        {
+            uploadMessage = "نوع الملف غير مدعوم! يسمح فقط بالصور";
+            return;
+        }
+
+        var stream = file.OpenReadStream(5 * 1024 * 1024);
+        var newPath = await ShopInfoService.UploadLogoAsync(stream, file.Name);
+
+        if (newPath != null)
+        {
+            shopInfo.LogoPath = newPath;
+            uploadMessage = "تم رفع الشعار بنجاح!";
+            StateHasChanged();
+        }
+        else
+        {
+            uploadMessage = "فشل رفع الصورة، حاول مرة أخرى";
+        }
+    }
+
+    private async Task HandleDrop(DragEventArgs args)
+    {
+        // يمكن توسيعها لاحقًا بدعم JS interop
+    }
+
+    private async Task RemoveLogo()
+    {
+        if (!CanEdit || string.IsNullOrEmpty(shopInfo.LogoPath)) return;
+
+        try
+        {
+            var fullPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", shopInfo.LogoPath.TrimStart('/'));
+            if (File.Exists(fullPath))
+                File.Delete(fullPath);
+        }
+        catch { /* تجاهل الأخطاء */ }
+
+        shopInfo.LogoPath = string.Empty;
+        uploadMessage = "تم حذف الشعار";
+        StateHasChanged();
+    }
+}

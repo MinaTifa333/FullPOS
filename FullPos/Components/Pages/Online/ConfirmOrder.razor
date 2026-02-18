@@ -1,0 +1,336 @@
+﻿@page "/ConfirmOrder"
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using System.ComponentModel.DataAnnotations
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject CartService CartService
+@inject ProductService ProductService
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager NavigationManager
+@inject Radzen.NotificationService RadzenNotify
+@inject IJSRuntime JSRuntime
+@rendermode InteractiveServer
+
+<div class="container py-4">
+    <h3 class="text-primary fw-bold mb-4">📦 تأكيد الطلب</h3>
+
+    @if (isLoading)
+    {
+        <div class="text-center my-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p>جارٍ تحميل السلة...</p>
+        </div>
+    }
+    else if (Cart == null || !Cart.Any())
+    {
+        <div class="alert alert-warning text-center">🚫 لا توجد عناصر في السلة.</div>
+    }
+    else
+    {
+        <div class="row">
+            <!-- تفاصيل الطلب -->
+            <div class="col-md-5 mb-4">
+                <EditForm Model="@orderDetails" OnValidSubmit="SubmitOrder">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary />
+
+                    <div class="card shadow-sm mb-3">
+                        <div class="card-body">
+                            <h5 class="card-title fw-bold mb-3">📍 العنوان وطريقة الدفع</h5>
+
+                            <div class="mb-3">
+                                <label class="form-label">عنوان التوصيل:</label>
+                                <InputText class="form-control" @bind-Value="orderDetails.DeliveryAddress" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">طريقة الدفع:</label>
+                                <InputSelect class="form-select" @bind-Value="orderDetails.PaymentMethod">
+                                    <option value="">اختر طريقة الدفع</option>
+                                    <option value="كاش">كاش</option>
+                                    <option value="بطاقة">بطاقة</option>
+                                    <option value="تحويل بنكي">تحويل بنكي</option>
+                                    <option value="شيك">شيك</option>
+                                </InputSelect>
+                            </div>
+
+                            @if (orderDetails.PaymentMethod == "تحويل بنكي" || orderDetails.PaymentMethod == "شيك")
+                            {
+                                <div class="mb-3">
+                                    <label class="form-label">تفاصيل الدفع:</label>
+                                    <InputTextArea class="form-control" @bind-Value="orderDetails.PaymentDetails" />
+                                </div>
+                            }
+
+                            <div class="text-end mt-4">
+                                <button type="submit" class="btn btn-success w-100 py-2 fw-bold">
+                                    ✅ تأكيد الطلب
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </EditForm>
+            </div>
+
+            <!-- سلة المشتريات -->
+            <div class="col-md-7">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h5 class="fw-bold mb-3">🛒 عناصر السلة</h5>
+
+                        @foreach (var item in Cart)
+                        {
+                            <div class="d-flex align-items-center justify-content-between border-bottom py-2">
+                                <div>
+                                    <div class="fw-bold">@item.product.Name</div>
+                                    <small class="text-muted">@($"{item.product.RetailPrice:0.00} ج.م")</small>
+                                </div>
+                                <div class="input-group" style="width: 120px;">
+                                    <button class="btn btn-outline-secondary btn-sm" type="button"
+                                            @onclick="() => ChangeQuantity(item.product.ProductId, item.quantity - 1)">
+                                        ➖
+                                    </button>
+                                    <input type="number" class="form-control text-center"
+                                           value="@item.quantity"
+                                           min="1"
+                                           @onchange="async e => {
+                                            if (int.TryParse(e.Value?.ToString(), out var val))
+                                                await ChangeQuantity(item.product.ProductId, val);
+                                        }"/>
+                                    <button class="btn btn-outline-secondary btn-sm" type="button"
+                                            @onclick="() => ChangeQuantity(item.product.ProductId, item.quantity + 1)">
+                                        ➕
+                                    </button>
+                                </div>
+                                <button class="btn btn-danger btn-sm"
+                                        @onclick="() => ShowDeleteConfirmation(item.product.ProductId, item.product.Name)">
+                                    🗑
+                                </button>
+                            </div>
+                        }
+
+                        <hr />
+                        <div class="fw-bold text-end">
+                            الإجمالي: @($"{Cart.Sum(i => i.product.RetailPrice * i.quantity):0.00} ج.م")
+                        </div>
+                        <div class="text-muted text-end small">
+                            عدد العناصر: @Cart.Count | إجمالي الكمية: @Cart.Sum(i => i.quantity)
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (showConfirmDelete)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header bg-danger text-white">
+                        <h5 class="modal-title">تأكيد الحذف</h5>
+                        <button type="button" class="btn-close" @onclick="CancelDelete"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p>هل أنت متأكد أنك تريد حذف <strong>@productNameToDelete</strong> من السلة؟</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-secondary" @onclick="CancelDelete">إلغاء</button>
+                        <button class="btn btn-danger" @onclick="ConfirmDelete">نعم، احذف</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading = true;
+    private List<(Product product, int quantity)> Cart = new();
+    private string? userId;
+    private OrderInputModel orderDetails = new();
+    private IDisposable? _locationChangingHandler;
+
+    private int? productIdToDelete;
+    private string? productNameToDelete;
+    private bool showConfirmDelete = false;
+
+    private class OrderInputModel
+    {
+        [Required(ErrorMessage = "العنوان مطلوب")]
+        public string DeliveryAddress { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "طريقة الدفع مطلوبة")]
+        public string PaymentMethod { get; set; } = string.Empty;
+
+        public string? PaymentDetails { get; set; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _locationChangingHandler = NavigationManager.RegisterLocationChangingHandler(async context =>
+        {
+            await JSRuntime.InvokeVoidAsync("closeAllModals");
+        });
+
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+
+        var user = await UserManager.GetUserAsync(auth.User);
+        if (user != null)
+            userId = await UserManager.GetUserIdAsync(user);
+
+        isLoading = false;
+
+        if (!string.IsNullOrEmpty(userId))
+        {
+            try
+            {
+                Cart = await CartService.GetCartItemsAsync(userId);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error loading cart: {ex.Message}");
+            }
+        }
+    }
+
+
+
+    private async Task SubmitOrder()
+    {
+        if (Cart == null || !Cart.Any())
+        {
+            RadzenNotify.Notify(new NotificationMessage
+                {
+                    Severity = NotificationSeverity.Warning,
+                    Summary = "السلة فارغة",
+                    Detail = "لا يمكن تقديم طلب بدون منتجات.",
+                    Duration = 3000
+                });
+            return;
+        }
+
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = await UserManager.GetUserAsync(auth.User);
+
+        if (user == null || string.IsNullOrEmpty(user.Email))
+        {
+            RadzenNotify.Notify(new NotificationMessage
+                {
+                    Severity = NotificationSeverity.Error,
+                    Summary = "خطأ",
+                    Detail = "يجب تسجيل الدخول لتأكيد الطلب.",
+                    Duration = 4000
+                });
+            return;
+        }
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var customer = await db.Customers.FirstOrDefaultAsync(c => c.Email.ToLower() == user.Email.ToLower());
+            if (customer == null)
+            {
+                customer = new Customer
+                    {
+                        Name = user.UserName ?? "عميل",
+                        Email = user.Email,
+                        Phone = user.PhoneNumber ?? ""
+                    };
+                db.Customers.Add(customer);
+                await db.SaveChangesAsync();
+            }
+
+            var newOrder = new OnlineOrder
+                {
+                    OrderDate = DateTime.Now,
+                    DeliveryAddress = orderDetails.DeliveryAddress,
+                    PaymentStatus = "غير مدفوع",
+                    OrderStatus = "قيد التنفيذ",
+                    CustomerId = customer.CustomerId,
+                    TotalAmount = Cart.Sum(i => i.product.RetailPrice * i.quantity)
+                };
+
+            await ProductService.SaveOnlineOrderAsync(newOrder, Cart);
+            await CartService.ClearCartAsync(userId);
+
+            RadzenNotify.Notify(new NotificationMessage
+                {
+                    Severity = NotificationSeverity.Success,
+                    Summary = "تم الطلب",
+                    Detail = "✅ تم تأكيد الطلب بنجاح!",
+                    Duration = 4000
+                });
+
+            NavigationManager.NavigateTo("/OnlineOrders");
+        }
+        catch (Exception ex)
+        {
+            RadzenNotify.Notify(new NotificationMessage
+                {
+                    Severity = NotificationSeverity.Error,
+                    Summary = "خطأ",
+                    Detail = $"حدث خطأ أثناء تنفيذ الطلب: {ex.Message}",
+                    Duration = 5000
+                });
+        }
+    }
+
+    private async Task ChangeQuantity(int productId, int newQuantity)
+    {
+        if (newQuantity <= 0)
+        {
+            var item = Cart.FirstOrDefault(c => c.product.ProductId == productId);
+            if (item.product != null)
+                ShowDeleteConfirmation(productId, item.product.Name);
+            return;
+        }
+
+        await CartService.UpdateQuantityAsync(userId!, productId, newQuantity);
+        Cart = await CartService.GetCartItemsAsync(userId!);
+        StateHasChanged();
+    }
+
+    private void ShowDeleteConfirmation(int productId, string productName)
+    {
+        productIdToDelete = productId;
+        productNameToDelete = productName;
+        showConfirmDelete = true;
+    }
+
+    private void CancelDelete()
+    {
+        productIdToDelete = null;
+        showConfirmDelete = false;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (productIdToDelete is not null)
+        {
+            await CartService.RemoveFromCartAsync(userId!, productIdToDelete.Value);
+            Cart = await CartService.GetCartItemsAsync(userId!);
+
+            RadzenNotify.Notify(new NotificationMessage
+                {
+                    Severity = NotificationSeverity.Info,
+                    Summary = "تم الحذف",
+                    Detail = $"تم حذف {productNameToDelete} من السلة.",
+                    Duration = 3000
+                });
+        }
+
+        showConfirmDelete = false;
+        productIdToDelete = null;
+    }
+
+    public void Dispose()
+    {
+        _locationChangingHandler?.Dispose();
+    }
+}

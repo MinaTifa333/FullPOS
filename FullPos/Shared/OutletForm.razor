@@ -1,0 +1,91 @@
+﻿@using FullPos.Data
+@using FullPos.Models
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@using Radzen
+@using Radzen.Blazor
+@inject DialogService DialogService
+@using Microsoft.EntityFrameworkCore
+
+<RadzenTemplateForm Data="@Model" TItem="Outlet" Submit="@OnSubmit" dir="rtl">
+    <ChildContent>
+        <RadzenFieldset Text="معلومات الفرع">
+
+            <div class="mb-3">
+                <RadzenLabel Text="اسم الفرع" Component="Name" />
+                <RadzenTextBox @bind-Value="Model.Name" Name="Name" Style="width: 100%;" />
+                <RadzenRequiredValidator Text="حقل الاسم مطلوب" Component="Name" />
+            </div>
+
+            <div class="mb-3">
+                <RadzenLabel Text="العنوان" Component="Address" />
+                <RadzenTextBox @bind-Value="Model.Address" Name="Address" Style="width: 100%;" />
+                <RadzenRequiredValidator Text="حقل العنوان مطلوب" Component="Address" />
+            </div>
+
+            <div class="mb-3">
+                <RadzenLabel Text="اللوجو" />
+
+                <InputFile OnChange="OnLogoUpload" accept="image/*" class="form-control" />
+
+                @if (!string.IsNullOrEmpty(Model.LogoPath))
+                {
+                    <div class="mt-2 d-flex align-items-center gap-3">
+                        <img src="@Model.LogoPath"
+                             class="rounded border"
+                             style="max-width: 130px; max-height: 130px;" />
+
+                        <RadzenButton Text="🗑 إزالة"
+                                      ButtonStyle="ButtonStyle.Danger"
+                                      Click="@RemoveLogo"
+                                      Style="height:40px" />
+                    </div>
+                }
+            </div>
+
+            <div class="d-flex justify-content-end mt-4">
+                <RadzenButton Text="حفظ" Icon="save" Type="Submit" ButtonStyle="ButtonStyle.Primary" />
+            </div>
+
+        </RadzenFieldset>
+    </ChildContent>
+</RadzenTemplateForm>
+
+@code {
+    [Parameter] public Outlet Model { get; set; } = new();
+    bool logoDeleted = false;
+
+    async Task OnSubmit()
+    {
+        if (logoDeleted)
+            Model.LogoPath = null;
+
+        DialogService.Close(Model);
+    }
+
+    async Task OnLogoUpload(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file == null) return;
+
+        var folder = Path.Combine("wwwroot", "images", "outlets");
+        Directory.CreateDirectory(folder);
+
+        var fileName = Guid.NewGuid() + Path.GetExtension(file.Name);
+        var path = Path.Combine(folder, fileName);
+
+        using var stream = new FileStream(path, FileMode.Create);
+        await file.OpenReadStream(5 * 1024 * 1024).CopyToAsync(stream);
+
+        Model.LogoPath = $"/images/outlets/{fileName}";
+        logoDeleted = false;
+        StateHasChanged();
+    }
+
+    void RemoveLogo()
+    {
+        logoDeleted = true;
+        Model.LogoPath = null;
+        StateHasChanged();
+    }
+}

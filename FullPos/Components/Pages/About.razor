@@ -1,0 +1,244 @@
+﻿@page "/about"
+@using Radzen
+@inject NavigationManager Nav
+
+<RadzenStack Gap="2rem" Class="rz-p-4 rz-p-md-6" Style="max-width: 960px; margin: 0 auto; font-family: 'Segoe UI', sans-serif; min-height: 100vh;">
+
+    <!-- Hero Section with Parallax effect -->
+    <RadzenCard Class="hero-card rz-shadow-2 rz-p-5 rz-p-md-6">
+        <div class="hero-bg-animated"></div>
+        <RadzenStack Orientation="Radzen.Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="2rem" Wrap="FlexWrap.Wrap" Class="rz-position-relative" Style="z-index:2;">
+            <div class="profile-image-container">
+                <RadzenImage Src="images/mina-profile.png"
+                             Style="width: 140px; height: 140px; border-radius: 50%; object-fit: cover; border: 4px solid #0078d4; box-shadow: 0 12px 30px rgba(0,0,0,0.25);"
+                             Alt="Mina Wafik" />
+                <div class="online-indicator"></div>
+            </div>
+            <div class="rz-flex-1">
+                <RadzenText TextStyle="TextStyle.H3" Class="rz-my-0 rz-font-bold name-gradient">Mina Wafik Kamel Atallah</RadzenText>
+                <RadzenText TextStyle="TextStyle.Subtitle1" Class="rz-mb-2" Style="color: #0078d4; font-weight: 600;">
+                    Full Stack Developer
+                </RadzenText>
+                <RadzenText TextStyle="TextStyle.Body1" Class="rz-text-secondary rz-mb-3" Style="max-width: 600px;">
+                    متخصص في بناء تطبيقات سطح المكتب والويب للشركات الصغيرة والمتوسطة باستخدام <strong>C#</strong>، <strong>Blazor</strong>، <strong>SQL Server</strong>، مع تركيز على الأداء، الأمان، وسهولة الاستخدام.
+                </RadzenText>
+
+                <RadzenStack Orientation="Radzen.Orientation.Horizontal" Gap="1rem" Wrap="FlexWrap.Wrap">
+                    <RadzenButton Icon="phone" Text="01201080328" Click="@(() => Open("tel:01201080328"))"
+                                  ButtonStyle="ButtonStyle.Info" Size="Radzen.ButtonSize.Small" Class="contact-chip" />
+                    <RadzenButton Icon="email" Text="minatifa333@outlook.com" Click="@(() => Open("mailto:minatifa333@outlook.com"))"
+                                  ButtonStyle="ButtonStyle.Secondary" Size="Radzen.ButtonSize.Small" Class="contact-chip" />
+                </RadzenStack>
+            </div>
+        </RadzenStack>
+    </RadzenCard>
+
+    <!-- Skills Section with hover glow -->
+    <RadzenCard Class="rz-shadow-3 rz-p-5" Style="border-radius: 16px; background: #ffffff;">
+        <RadzenText TextStyle="TextStyle.Subtitle1" Class="rz-font-bold rz-mb-4" Style="color: #2c3e50;">المهارات التقنية</RadzenText>
+        <RadzenStack Orientation="Radzen.Orientation.Horizontal" Gap="1rem" Wrap="FlexWrap.Wrap">
+            <span class="skill-badge">C#</span>
+            <span class="skill-badge">Blazor</span>
+            <span class="skill-badge">SQL Server</span>
+            <span class="skill-badge">Entity Framework</span>
+            <span class="skill-badge">ASP.NET Core</span>
+            <span class="skill-badge">JavaScript</span>
+            <span class="skill-badge">HTML & CSS</span>
+        </RadzenStack>
+    </RadzenCard>
+
+    <!-- Contact & Social Links with animated icons -->
+    <RadzenCard Class="rz-shadow-3 rz-p-5" Style="border-radius: 16px; background: #ffffff;">
+        <RadzenText TextStyle="TextStyle.Subtitle1" Class="rz-font-bold rz-mb-4" Style="color: #2c3e50;">تواصل معي</RadzenText>
+        <RadzenStack Gap="1rem">
+            <RadzenStack Orientation="Radzen.Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
+                <RadzenIcon Icon="email" Class="icon-hover" />
+                <RadzenLink Href="mailto:minatifa333@outlook.com" Class="contact-link">minatifa333@outlook.com</RadzenLink>
+            </RadzenStack>
+            <RadzenStack Orientation="Radzen.Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
+                <RadzenIcon Icon="phone" Class="icon-hover" />
+                <RadzenLink Href="tel:01201080328" Class="contact-link">01201080328</RadzenLink>
+            </RadzenStack>
+            <RadzenStack Orientation="Radzen.Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
+                <RadzenIcon Icon="language" Class="icon-hover" />
+                <RadzenLink Href="https://minawafik.runasp.net" Target="_blank" Class="contact-link">Portfolio</RadzenLink>
+            </RadzenStack>
+            <RadzenStack Orientation="Radzen.Orientation.Horizontal" AlignItems="AlignItems.Center" Gap="1rem">
+                <i class="fa-brands fa-linkedin-in"></i>                <RadzenLink Href="https://www.linkedin.com/in/mina-wafik-kamel/" Target="_blank" Class="contact-link">LinkedIn Profile</RadzenLink>
+            </RadzenStack>
+        </RadzenStack>
+    </RadzenCard>
+
+ 
+
+</RadzenStack>
+
+@code {
+    private void Open(string url) => Nav.NavigateTo(url, forceLoad: true);
+}
+
+<style>
+    /* Hero Card with animated background */
+    .hero-card {
+        position: relative;
+        border-radius: 20px;
+        overflow: hidden;
+        transition: all 0.4s ease;
+    }
+
+        .hero-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.15);
+        }
+
+    .hero-bg-animated {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: linear-gradient(135deg, #0078d4, #005a9e, #00aaff, #005a9e);
+        background-size: 400% 400%;
+        animation: gradientAnim 15s ease infinite;
+        opacity: 0.15;
+        z-index: 1;
+    }
+    @@keyframes gradientAnim {
+        0%
+
+    {
+        background-position: 0% 50%;
+    }
+
+    50% {
+        background-position: 100% 50%;
+    }
+
+    100% {
+        background-position: 0% 50%;
+    }
+
+    }
+
+    /* Profile Image Glow */
+    .profile-image-container {
+        position: relative;
+    }
+
+    .online-indicator {
+        position: absolute;
+        bottom: 12px;
+        right: 8px;
+        width: 18px;
+        height: 18px;
+        background: #4CAF50;
+        border: 3px solid white;
+        border-radius: 50%;
+        box-shadow: 0 0 10px rgba(76, 175, 80, 0.6);
+    }
+
+    /* Name Gradient */
+    .name-gradient {
+        background: linear-gradient(90deg, #0078d4, #00aaff);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }
+
+    /* Contact Chips */
+    .contact-chip {
+        border-radius: 50px;
+        font-weight: 500;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+        transition: all 0.3s ease;
+    }
+
+        .contact-chip:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.15);
+        }
+
+    /* Skill Badges */
+    .skill-badge {
+        font-weight: 600;
+        font-size: 0.9rem;
+        padding: 0.5rem 1rem;
+        border-radius: 50px;
+        background: linear-gradient(135deg, #0078d4, #00aaff);
+        color: white;
+        transition: all 0.3s ease;
+    }
+
+        .skill-badge:hover {
+            transform: scale(1.1) translateY(-2px);
+            box-shadow: 0 6px 16px rgba(0, 120, 212, 0.3);
+        }
+
+    /* Icons hover animation */
+    .icon-hover {
+        color: #0078d4;
+        transition: transform 0.3s ease, color 0.3s ease;
+    }
+
+        .icon-hover:hover {
+            transform: scale(1.2) rotate(-10deg);
+            color: #00aaff;
+        }
+
+    /* Contact links */
+    .contact-link {
+        color: #2c3e50;
+        font-weight: 500;
+        text-decoration: none;
+        transition: color 0.2s ease;
+    }
+
+        .contact-link:hover {
+            color: #0078d4;
+        }
+
+    /* CTA Button Gradient Animation */
+    .cta-button {
+        border-radius: 50px;
+        padding: 0.75rem 2rem;
+        font-weight: 600;
+        background: linear-gradient(135deg, #0078d4, #00aaff, #005a9e);
+        background-size: 200% 200%;
+        animation: ctaGradient 6s ease infinite;
+        box-shadow: 0 6px 20px rgba(0, 120, 212, 0.3);
+        transition: all 0.4s ease;
+    }
+
+        .cta-button:hover {
+            transform: translateY(-3px) scale(1.02);
+            box-shadow: 0 12px 25px rgba(0, 120, 212, 0.4);
+        }
+    @@keyframes ctaGradient {
+        0%
+
+    {
+        background-position: 0% 50%;
+    }
+
+    50% {
+        background-position: 100% 50%;
+    }
+
+    100% {
+        background-position: 0% 50%;
+    }
+
+    }
+
+    /* Responsive */
+    @@media (max-width: 768px) {
+        .profile-image-container img {
+            width: 100px !important;
+            height: 100px !important;
+        }
+
+        .name-gradient {
+            font-size: 1.5rem !important;
+        }
+    }
+</style>

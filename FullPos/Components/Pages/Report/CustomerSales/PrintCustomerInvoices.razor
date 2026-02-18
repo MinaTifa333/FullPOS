@@ -1,0 +1,124 @@
+﻿@page "/print-customer-invoices/{CustomerId:int}"
+@inject CustomerService CustomerService
+@inject NavigationManager Nav
+@inject IJSRuntime JSRuntime
+@inject QRCodeService QRCodeService
+@using FullPos.Services
+@using FullPos.Services.DTO
+@using System.Web
+@rendermode InteractiveServer
+
+<h3 class="d-none">تقرير فواتير العميل</h3>
+
+@if (customer == null)
+{
+    <div class="alert alert-info">جاري تحميل بيانات العميل...</div>
+}
+else
+{
+    <div class="report-print">
+        <h2 class="title">تقرير فواتير العميل</h2>
+        <h4 class="customer-name">العميل: @customer.CustomerName</h4>
+
+        <table class="table table-bordered table-sm text-center mb-4">
+            <thead class="table-secondary">
+                <tr>
+                    <th>رقم الفاتورة</th>
+                    <th>التاريخ</th>
+                    <th>الإجمالي</th>
+                    <th>المدفوع</th>
+                    <th>المتبقي</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var invoice in customer.Invoices)
+                {
+                    var qrLink = $"https://localhost/invoice/{invoice.InvoiceId}";
+                    var qrImage = QRCodeService.GenerateQrCodeAsBase64(qrLink);
+
+                    <tr class="table-primary fw-bold">
+                        <td>@invoice.InvoiceId</td>
+                        <td>@invoice.Date</td>
+                        <td>@invoice.TotalAmount</td>
+                        <td>@invoice.Paid</td>
+                        <td>@(invoice.TotalAmount - invoice.Paid)</td>
+                    </tr>
+
+                    @if (includeDetails && invoice.InvoiceItems?.Any() == true)
+                    {
+                        <tr>
+                            <td colspan="5" class="p-0">
+                                <table class="table table-bordered table-sm mb-0 text-center">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>المنتج</th>
+                                            <th>الكمية</th>
+                                            <th>سعر الوحدة</th>
+                                            <th>الإجمالي</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var item in invoice.InvoiceItems)
+                                        {
+                                            <tr>
+                                                <td>@item.Product?.Name</td>
+                                                <td>@item.Quantity</td>
+                                                <td>@item.UnitPrice</td>
+                                                <td>@item.Total</td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </td>
+                        </tr>
+                    }
+
+                    <tr>
+                        <td colspan="5" class="text-center">
+                            <img src="@qrImage" alt="QR" style="width:100px; height:100px;" />
+                            <div style="font-size:12px;">رابط الفاتورة</div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot class="table-light fw-bold">
+                <tr>
+                    <td colspan="2">الإجمالي:</td>
+                    <td>@customer.Invoices.Sum(i => i.TotalAmount)</td>
+                    <td>@customer.Invoices.Sum(i => i.Paid)</td>
+                    <td>@(customer.Invoices.Sum(i => i.TotalAmount) - customer.Invoices.Sum(i => i.Paid))</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public int CustomerId { get; set; }
+
+    private CustomerWithInvoicesReportDto? customer;
+    private bool includeDetails;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var uri = Nav.ToAbsoluteUri(Nav.Uri);
+        var query = HttpUtility.ParseQueryString(uri.Query);
+        includeDetails = query["details"] == "true";
+
+        customer = includeDetails
+            ? await CustomerService.GetCustomerWithInvoicesAndDetailsAsync(CustomerId)
+            : await CustomerService.GetCustomerWithInvoicesOnlyAsync(CustomerId);
+    }
+    private bool hasPrinted = false;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && customer != null && !hasPrinted)
+        {
+            hasPrinted = true;
+            await JSRuntime.InvokeVoidAsync("window.print");
+        }
+    }
+
+}

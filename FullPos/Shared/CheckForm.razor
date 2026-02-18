@@ -1,0 +1,64 @@
+﻿@using FullPos.Models
+@using Microsoft.AspNetCore.Components.Forms
+@using Radzen
+@using Radzen.Blazor
+@inject DialogService DialogService
+
+<RadzenTemplateForm dir="rtl" Data="@Model" TItem="Payment" Submit="@OnSubmit" Validate="@OnValidate">
+    <div class="row g-3 p-4 bg-white border rounded shadow-sm" dir="rtl">
+        <div class="col-md-6">
+            <RadzenLabel Text="المبلغ" Component="Amount" Class="form-label fw-bold" />
+            <RadzenNumeric @bind-Value="Model.Amount" Name="Amount" Style="width:100%" Step="0.01" />
+            <RadzenNumericRangeValidator Component="Amount" Min="0.01" Text="يجب أن يكون المبلغ أكبر من الصفر" />
+        </div>
+
+        <div class="col-md-6">
+            <RadzenLabel Text="نوع الدفع" Component="PaymentType" Class="form-label fw-bold" />
+            <RadzenTextBox @bind-Value="Model.PaymentType" Name="PaymentType" Style="width:100%" />
+            <RadzenRequiredValidator Component="PaymentType" Text="نوع الدفع مطلوب" />
+        </div>
+
+        <div class="col-md-6">
+            <RadzenLabel Text="رقم الشيك" Component="ChequeNumber" Class="form-label fw-bold" />
+            <RadzenTextBox @bind-Value="Model.ChequeNumber" Name="ChequeNumber" Style="width:100%" />
+        </div>
+
+        <div class="col-md-6">
+            <RadzenLabel Text="تاريخ الاستحقاق" Component="ChequeDueDate" Class="form-label fw-bold" />
+            <RadzenDatePicker @bind-Value="Model.ChequeDueDate" Name="ChequeDueDate" Style="width:100%" />
+        </div>
+
+        <div class="col-md-6 d-flex align-items-center mt-3">
+            <RadzenCheckBox @bind-Value="Model.IsPaid" Name="IsPaid" Style="margin-left: 8px;" />
+            <RadzenLabel Text="هل تم الصرف ؟" Component="IsPaid" Class="mb-0 fw-bold" />
+        </div>
+
+        <div class="col-12 text-end mt-4">
+            <RadzenButton ButtonType="ButtonType.Submit" Text="حفظ" Icon="save" ButtonStyle="ButtonStyle.Success" Style="margin-left: 10px;" />
+            <RadzenButton Text="إلغاء" Icon="cancel" ButtonStyle="ButtonStyle.Secondary" Click="@(() => DialogService.Close(null))" />
+        </div>
+    </div>
+</RadzenTemplateForm>
+
+@code {
+    [Parameter]
+    public Payment Model { get; set; } = new();
+
+    async Task OnSubmit()
+    {
+        DialogService.Close(Model);
+    }
+
+    void OnValidate(ValidationMessageStore validationMessageStore)
+    {
+        if (Model.Amount <= 0)
+        {
+            validationMessageStore.Add(() => Model.Amount, "المبلغ يجب أن يكون أكبر من الصفر");
+        }
+
+        if (string.IsNullOrWhiteSpace(Model.PaymentType))
+        {
+            validationMessageStore.Add(() => Model.PaymentType, "نوع الدفع مطلوب");
+        }
+    }
+}

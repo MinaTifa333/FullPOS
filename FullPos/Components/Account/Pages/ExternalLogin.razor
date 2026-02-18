@@ -1,0 +1,347 @@
+﻿@page "/Account/ExternalLogin"
+@using System.ComponentModel.DataAnnotations
+@using System.Security.Claims
+@using System.Text
+@using System.Text.Encodings.Web
+@using Microsoft.AspNetCore.Identity
+@using FullPos.Data
+@using FullPos.Services
+@using Microsoft.AspNetCore.Identity.EntityFrameworkCore
+@using Microsoft.AspNetCore.WebUtilities
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject IUserStore<ApplicationUser> UserStore
+@inject IEmailSender<ApplicationUser> EmailSender
+@inject NavigationManager NavigationManager
+@inject IdentityRedirectManager RedirectManager
+@inject ILogger<ExternalLogin> Logger
+@inject IShopInfoService ShopInfoService
+@inject RoleManager<IdentityRole> RoleManager
+@inject CustomerService CustomerService
+<PageTitle>ربط الحساب - @ProviderDisplayName</PageTitle>
+
+<!-- خلفية بيضاء ناعمة مع gradient خفيف - نفس صفحة تسجيل الدخول والتسجيل -->
+<div class="full-screen-bg"></div>
+
+<div class="container d-flex justify-content-center align-items-center min-vh-100 py-4">
+    <div class="login-card shadow rounded-4 overflow-hidden bg-white w-100">
+        <div class="card-body p-4 p-sm-5 p-md-6">
+            <!-- اللوجو والعنوان - نفس الشكل تماماً -->
+            <div class="text-center mb-5">
+                <div class="d-inline-block position-relative">
+                    @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                    {
+                        <img src="@shopInfo.LogoPath" alt="شعار المنشأة" class="logo-img mb-4" />
+                    }
+                    else
+                    {
+                        <img src="images/logo/salesboxlogo.png" alt="Logo" class="logo-img mb-4" />
+                    }
+                </div>
+                <h2 class="fw-bold text-dark mt-3">إكمال التسجيل</h2>
+                <p class="text-muted">انضم إلينا باستخدام حساب @ProviderDisplayName</p>
+            </div>
+
+            <!-- رسالة الخطأ -->
+            @if (!string.IsNullOrEmpty(message))
+            {
+                <div class="alert alert-danger text-center mb-4">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@message
+                </div>
+            }
+
+            <!-- رسالة النجاح -->
+            <div class="alert alert-success text-center mb-4">
+                <i class="bi bi-check-circle-fill me-2"></i>
+                تم التحقق بنجاح من حساب <strong>@ProviderDisplayName</strong>
+            </div>
+
+            <p class="text-center text-muted mb-5">
+                يرجى إكمال بياناتك لإنشاء الحساب وتسجيل الدخول.
+            </p>
+
+            <EditForm Model="Input" OnValidSubmit="OnValidSubmitAsync" FormName="externalRegister">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger mb-4" />
+
+                <div class="mb-4 position-relative">
+                    <i class="bi bi-envelope position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                    <InputText @bind-Value="Input.Email"
+                               class="form-control form-control-lg ps-5"
+                               placeholder="البريد الإلكتروني"
+                               autocomplete="email" />
+                </div>
+
+                <div class="mb-4 position-relative">
+                    <i class="bi bi-telephone position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                    <InputText @bind-Value="Input.Phone"
+                               class="form-control form-control-lg ps-5"
+                               placeholder="رقم الهاتف"
+                               autocomplete="tel" />
+                </div>
+
+                <div class="mb-5 position-relative">
+                    <i class="bi bi-geo-alt position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                    <InputText @bind-Value="Input.Address"
+                               class="form-control form-control-lg ps-5"
+                               placeholder="العنوان (اختياري)"
+                               autocomplete="street-address" />
+                </div>
+
+                <button type="submit" disabled="@isProcessing"
+                        class="btn btn-primary btn-lg w-100 rounded-pill fw-bold">
+                    @(isProcessing ? "جاري إكمال التسجيل..." : "إكمال التسجيل")
+                </button>
+
+
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+<style>
+    .full-screen-bg {
+        position: fixed;
+        inset: 0;
+        background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%);
+        z-index: -1;
+    }
+
+    .login-card {
+        max-width: 420px;
+        border: none;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        background: white;
+    }
+
+    .logo-img {
+        width: 100px;
+        height: 100px;
+        object-fit: contain;
+        border-radius: 50%;
+        border: 2px solid #e9ecef;
+        padding: 10px;
+    }
+
+    .form-control-lg {
+        border: 1px solid #ced4da;
+        border-radius: 0.75rem;
+        padding: 0.75rem 1rem 0.75rem 2.5rem;
+        transition: all 0.3s ease;
+    }
+
+        .form-control-lg:focus {
+            border-color: #0d6efd;
+            box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.15);
+        }
+
+    .btn-primary {
+        background-color: #0d6efd;
+        border: none;
+        transition: all 0.3s ease;
+    }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0b5ed7;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(13, 110, 253, 0.2);
+        }
+
+    /* الاستجابة لجميع الشاشات - نفس الصفحات السابقة */
+    @@media (max-width: 576px) {
+        .login-card {
+            max-width: 100%;
+            margin: 0 1rem;
+            border-radius: 1rem;
+        }
+
+        .logo-img {
+            width: 80px;
+            height: 80px;
+        }
+
+        .card-body {
+            padding: 2rem !important;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+        }
+
+        .form-control-lg {
+            font-size: 1rem;
+            padding: 0.65rem 1rem 0.65rem 2.5rem;
+        }
+
+        .btn-lg {
+            font-size: 1rem;
+            padding: 0.75rem;
+        }
+    }
+
+    @@media (max-width: 400px) {
+        .login-card {
+            margin: 0 0.5rem;
+        }
+    }
+</style>
+
+@code {
+    private ShopInfo shopInfo = new();
+    private bool isProcessing = false;
+    private string? message;
+    private ExternalLoginInfo externalLoginInfo = default!;
+
+    public const string LoginCallbackAction = "LoginCallback";
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] private InputModel Input { get; set; } = new();
+    [SupplyParameterFromQuery] private string? RemoteError { get; set; }
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    private string? ProviderDisplayName => externalLoginInfo?.ProviderDisplayName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+
+        if (RemoteError != null)
+        {
+            message = $"خطأ من مزود الخدمة: {RemoteError}";
+            return;
+        }
+
+        var info = await SignInManager.GetExternalLoginInfoAsync();
+        if (info == null)
+        {
+            RedirectManager.RedirectToWithStatus("/Account/Login", "حدث خطأ في جلب بيانات الدخول الخارجي.", HttpContext);
+            return;
+        }
+
+        externalLoginInfo = info;
+
+        var result = await SignInManager.ExternalLoginSignInAsync(
+            info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: true);
+
+        if (result.Succeeded)
+        {
+            RedirectManager.RedirectTo(ReturnUrl ?? "/");
+            return;
+        }
+
+        // ملء الحقول تلقائياً من مزود الخارجي
+        if (info.Principal.HasClaim(c => c.Type == ClaimTypes.Email))
+        {
+            Input.Email = info.Principal.FindFirstValue(ClaimTypes.Email) ?? "";
+        }
+
+        // إذا كان هناك اسم (مثلاً من Google)
+        if (info.Principal.HasClaim(c => c.Type == ClaimTypes.Name))
+        {
+            Input.Name = info.Principal.FindFirstValue(ClaimTypes.Name) ?? "";
+        }
+    }
+
+    private async Task OnValidSubmitAsync()
+    {
+        isProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            var user = CreateUser();
+            await UserStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
+            var emailStore = GetEmailStore();
+            await emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
+
+            user.PhoneNumber = Input.Phone;
+            user.Adress = Input.Address;
+
+            var result = await UserManager.CreateAsync(user);
+            if (!result.Succeeded)
+            {
+                message = string.Join("، ", result.Errors.Select(e => e.Description));
+                return;
+            }
+
+            result = await UserManager.AddLoginAsync(user, externalLoginInfo);
+            if (!result.Succeeded)
+            {
+                message = string.Join("، ", result.Errors.Select(e => e.Description));
+                return;
+            }
+
+            // إضافة الدور "Customer"
+            if (!await RoleManager.RoleExistsAsync("Customer"))
+            {
+                await RoleManager.CreateAsync(new IdentityRole("Customer"));
+            }
+            await UserManager.AddToRoleAsync(user, "Customer");
+
+            // تسجيل العميل في جدول Customers
+            var customer = new Customer
+            {
+                Name = Input.Name ?? Input.Email.Split('@')[0],
+                Email = Input.Email,
+                Phone = Input.Phone,
+                Address = Input.Address
+            };
+            await CustomerService.AddCustomerAsync(customer);
+
+            // إرسال بريد تأكيد إذا كان مطلوباً
+            if (UserManager.Options.SignIn.RequireConfirmedAccount)
+            {
+                var userId = await UserManager.GetUserIdAsync(user);
+                var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
+                code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
+                var callbackUrl = NavigationManager.GetUriWithQueryParameters(
+                    NavigationManager.ToAbsoluteUri("/Account/ConfirmEmail").ToString(),
+                    new Dictionary<string, object?> { ["userId"] = userId, ["code"] = code });
+
+                await EmailSender.SendConfirmationLinkAsync(user, Input.Email, HtmlEncoder.Default.Encode(callbackUrl));
+            }
+
+            await SignInManager.SignInAsync(user, isPersistent: false, externalLoginInfo.LoginProvider);
+            RedirectManager.RedirectTo(ReturnUrl ?? "/");
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private ApplicationUser CreateUser()
+    {
+        try
+        {
+            return Activator.CreateInstance<ApplicationUser>()!;
+        }
+        catch
+        {
+            throw new InvalidOperationException($"لا يمكن إنشاء مثيل من '{nameof(ApplicationUser)}'.");
+        }
+    }
+
+    private IUserEmailStore<ApplicationUser> GetEmailStore()
+    {
+        if (!UserManager.SupportsUserEmail)
+        {
+            throw new NotSupportedException("واجهة المستخدم الافتراضية تتطلب مخزن مستخدم يدعم البريد الإلكتروني.");
+        }
+        return (IUserEmailStore<ApplicationUser>)UserStore;
+    }
+
+    private sealed class InputModel
+    {
+        [Required(ErrorMessage = "البريد الإلكتروني مطلوب.")]
+        [EmailAddress(ErrorMessage = "البريد الإلكتروني غير صالح.")]
+        public string Email { get; set; } = "";
+
+        public string? Name { get; set; } // لتخزين الاسم من مزود الخارجي
+
+        [Phone(ErrorMessage = "رقم الهاتف غير صالح.")]
+        public string? Phone { get; set; }
+
+        public string? Address { get; set; }
+    }
+}

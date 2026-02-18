@@ -1,0 +1,1049 @@
+﻿@page "/CartConfirm"
+@using FullPos.Data
+@using FullPos.Hubs
+@using FullPos.Models
+@using FullPos.Services
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.SignalR
+@using Microsoft.EntityFrameworkCore
+@using System.ComponentModel.DataAnnotations
+
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject CartService CartService
+@inject ProductService ProductService
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject NavigationManager NavigationManager
+@inject Radzen.NotificationService RadzenNotify
+@inject CartStateService CartState
+@inject IShopInfoService ShopInfoService
+@inject KashierPaymentService KashierService
+@implements IDisposable
+@rendermode InteractiveServer
+@inject IHubContext<OrderNotificationHub> OrderHubContext
+@inject OrderNotificationService NotificationService
+
+<div class="cart-confirm-page dark-mode">
+    <div class="page-header glass">
+        <h3 class="page-title text-white">🛒 السلة</h3>
+        <p class="page-subtitle">راجع منتجاتك وقم بإكمال عملية الشراء</p>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="loading-container">
+            <div class="modern-spinner"></div>
+            <p>جاري تحميل بيانات السلة...</p>
+        </div>
+    }
+    else if (calculatedCartItems == null || !calculatedCartItems.Any())
+    {
+        <div class="empty-cart glass">
+            <i class="bi bi-cart-x empty-icon"></i>
+            <h4 class="text-white">السلة فارغة</h4>
+            <p>لا توجد منتجات في سلة التسوق الخاصة بك.</p>
+            <button class="btn-primary" @onclick="GoToHome">
+                ابدأ التسوق الآن
+            </button>
+        </div>
+    }
+    else
+    {
+        <div class="cart-grid">
+            <!-- قائمة المنتجات -->
+            <div class="cart-items-section">
+                <h4 class="section-title">
+                    منتجاتك
+                    <span class="items-count">(@calculatedCartItems.Sum(i => i.OriginalQuantity) عنصر)</span>
+                    @if (calculatedCartItems.Any(i => i.FreeItemsCount > 0))
+                    {
+                        <span class="promotion-active-badge">★ عروض نشطة</span>
+                    }
+                </h4>
+
+                <div class="cart-items-list">
+                    @foreach (var item in calculatedCartItems)
+                    {
+                        <div class="cart-item-card glass hover-lift @(item.FreeItemsCount > 0 ? "has-promotion" : "")">
+                            <div class="item-image">
+                                @if (!string.IsNullOrEmpty(item.Product.ImagePath))
+                                {
+                                    <img src="@item.Product.ImagePath" alt="@item.Product.Name" class="product-img" />
+                                }
+                                else
+                                {
+                                    <div class="no-image">لا توجد صورة</div>
+                                }
+
+                                @if (item.FreeItemsCount > 0)
+                                {
+                                    <div class="promo-ribbon-small">
+                                        +@item.FreeItemsCount هدية!
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="item-details">
+                                <h5 class="product-name text-white">@item.Product.Name</h5>
+
+                                @if (item.FreeItemsCount > 0)
+                                {
+                                    <div class="promotion-info success">
+                                        <i class="bi bi-gift-fill"></i>
+                                        اشتريت @item.OriginalQuantity ← ستحصل على <strong>@item.FinalQuantity</strong> قطعة
+                                        <small>(@item.FreeItemsCount هدية مجانية)</small>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="stock-status success">✔ متوفر في المخزون</div>
+                                }
+
+                                <div class="quantity-control">
+                                    <label>الكمية المطلوبة:</label>
+                                    <input type="number"
+                                           min="1"
+                                           max="@item.Product.QuantityInStock"
+                                           value="@item.OriginalQuantity"
+                                           @onchange="async (ChangeEventArgs e) => await UpdateQuantity(item.Product.ProductId, e.Value?.ToString())" />
+                                </div>
+
+                                @if (!string.IsNullOrEmpty(item.PromotionNote))
+                                {
+                                    <small class="promotion-note">@item.PromotionNote</small>
+                                }
+
+                                <button class="remove-btn" @onclick="() => RemoveFromCart(item.Product.ProductId)">
+                                    <i class="bi bi-trash"></i> حذف
+                                </button>
+                            </div>
+
+                            <div class="item-price">
+                                <div class="unit-price">
+                                    @if (item.Product.HasDiscount)
+                                    {
+                                        <span class="original-price text-decoration-line-through">
+                                            @item.Product.OriginalPrice?.ToString("N0") ج.م
+                                        </span>
+                                    }
+                                    <span class="current-unit-price">
+                                        @item.UnitPrice.ToString("N0") ج.م
+                                    </span>
+                                </div>
+
+                                <div class="subtotal-price">
+                                    المجموع: <strong>@item.Subtotal.ToString("N0") ج.م</strong>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- ملخص الطلب -->
+            <div class="order-summary-section glass">
+                <h4 class="section-title">ملخص الطلب النهائي</h4>
+                <div class="summary-details">
+                    <div class="summary-row">
+                        <span>عدد القطع المطلوبة</span>
+                        <strong>@calculatedCartItems.Sum(i => i.OriginalQuantity)</strong>
+                    </div>
+
+                    @if (calculatedCartItems.Any(i => i.FreeItemsCount > 0))
+                    {
+                        <div class="summary-row promotion-row">
+                            <span>عدد القطع المجانية</span>
+                            <strong class="success">+@calculatedCartItems.Sum(i => i.FreeItemsCount)</strong>
+                        </div>
+                        <div class="summary-row promotion-row">
+                            <span>العدد الإجمالي الذي ستحصل عليه</span>
+                            <strong class="success">@calculatedCartItems.Sum(i => i.FinalQuantity)</strong>
+                        </div>
+                    }
+
+                    @if (RegularDiscountAmount > 0)
+                    {
+                        <div class="summary-row discount-row">
+                            <span>خصم عادي</span>
+                            <strong class="discount-amount">@RegularDiscountFormatted</strong>
+                        </div>
+                    }
+
+                    <div class="summary-row total grand-total">
+                        <span>المبلغ المطلوب دفعه</span>
+                        <strong class="total-amount">@TotalPayableFormatted ج.م</strong>
+                    </div>
+                </div>
+
+                <EditForm Model="@orderDetails" OnValidSubmit="SubmitOrder" class="order-form">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="validation-errors" />
+
+                    <!-- عنوان التوصيل -->
+                    <div class="form-group">
+                        <label class="form-label">📍 عنوان التوصيل</label>
+                        @if (!string.IsNullOrWhiteSpace(registeredAddress))
+                        {
+                            <div class="registered-address-info">
+                                <i class="bi bi-check-circle-fill"></i>
+                                العنوان المسجل: <strong>@registeredAddress</strong>
+                            </div>
+                            <div class="checkbox-group">
+                                <InputCheckbox @bind-Value="useRegisteredAddress" />
+                                <label>استخدام العنوان المسجل</label>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="alert-warning">
+                                ⚠️ لم يتم تسجيل عنوان في حسابك. يرجى إدخال عنوان التوصيل.
+                            </div>
+                        }
+
+                        @if (!useRegisteredAddress || string.IsNullOrWhiteSpace(registeredAddress))
+                        {
+                            <InputText @bind-Value="orderDetails.DeliveryAddress"
+                                       class="form-input"
+                                       placeholder="الشارع، الحي، المدينة، المحافظة" />
+                            <small class="form-hint">العنوان مطلوب بدقة لضمان التوصيل</small>
+                        }
+                        else
+                        {
+                            <InputText @bind-Value="orderDetails.DeliveryAddress"
+                                       class="form-input readonly"
+                                       readonly />
+                        }
+                    </div>
+
+                    <!-- طريقة الدفع -->
+                    <div class="form-group">
+                        <label class="form-label">💳 طريقة الدفع</label>
+                        <InputSelect @bind-Value="orderDetails.PaymentMethod" class="form-select">
+                            <option value="">اختر طريقة الدفع</option>
+                            <option value="كاش">دفع عند الاستلام </option>
+                            <option value="محافظ كاش">محافظ إلكترونية</option>
+                            <option value="انستاباي">انستاباي</option>
+                            @* <option value="محافظ كاش">محافظ إلكترونية</option> *@
+                            @* <option value="بطاقة">بطاقة ائتمانية</option> *@
+                            @* <option value="تحويل بنكي">تحويل بنكي</option> *@
+                            @* <option value="kashier">الدفع الإلكتروني عبر كاشير (بطاقات + محافظ + تقسيط)</option> *@
+                        </InputSelect>
+                        @if (orderDetails.PaymentMethod == "محافظ كاش" || orderDetails.PaymentMethod == "انستاباي")
+                        {
+                            <div class="payment-instructions glass mt-3 p-3">
+                                <p class="mb-2 fw-bold">
+                                    @if (orderDetails.PaymentMethod == "محافظ كاش")
+                                    {
+                                        <span>يرجى تحويل المبلغ إلى رقم المحفظة: <strong class="text-success">01093650189</strong></span>
+                                    }
+                                    else
+                                    {
+                                        <span>يرجى تحويل المبلغ إلى رقم انستاباي: <strong class="text-success">01201080328</strong></span>
+                                    }
+                                </p>
+                                <p class="mb-3 text-warning small">
+                                    بعد إتمام التحويل، أدخل رقم العملية / رقم الإيصال أدناه
+                                </p>
+
+                                <label class="form-label small">رقم العملية / الإيصال</label>
+                                <InputText @bind-Value="orderDetails.TransactionReference"
+                                           class="form-input"
+                                           placeholder="مثال: 20250123456789" />
+
+                                <ValidationMessage For="@(() => orderDetails.TransactionReference)" />
+
+                                <label class="form-label small mt-3">ملاحظات إضافية (اختياري)</label>
+                                <InputTextArea @bind-Value="orderDetails.PaymentNote"
+                                               class="form-input"
+                                               rows="2"
+                                               placeholder="أي تعليقات عن التحويل..." />
+                            </div>
+                        }
+                        <small class="form-hint">
+                            سيتم التواصل معك لتأكيد الدفع ومصاريف الشحن
+                        </small>
+                    </div>
+
+                    <button type="submit" class="btn-submit-order" disabled="@(!calculatedCartItems.Any())">
+                        <i class="bi bi-check2-circle"></i>
+                        إتمام الشراء
+                    </button>
+                </EditForm>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    :root {
+        --primary: #818cf8;
+        --primary-dark: #6366f1;
+        --primary-light: #a5b4fc;
+        --success: #10b981;
+        --danger: #ef4444;
+        --warning: #f59e0b;
+        --text: #f3f4f6;
+        --text-light: #cbd5e1;
+        --text-muted: #94a3b8;
+        --bg: #0f172a;
+        --glass-bg: rgba(15, 23, 42, 0.6);
+        --border: rgba(255, 255, 255, 0.1);
+        --shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    html, body {
+        background: var(--bg) !important;
+        color: var(--text) !important;
+    }
+
+    .cart-confirm-page {
+        min-height: 100vh;
+        background: var(--bg);
+        padding: 2rem 5%;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    .glass {
+        background: var(--glass-bg);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        box-shadow: var(--shadow);
+    }
+
+    .hover-lift:hover {
+        transform: translateY(-8px);
+        transition: all 0.4s ease;
+    }
+
+    .page-header {
+        text-align: center;
+        padding: 2rem 1.5rem;
+        margin-bottom: 3rem;
+    }
+
+    .page-title {
+        font-size: 2.3rem;
+        font-weight: 800;
+        margin-bottom: 0.5rem;
+    }
+
+    .page-subtitle {
+        color: var(--text-muted);
+        font-size: 1.1rem;
+    }
+
+    .cart-grid {
+        display: grid;
+        grid-template-columns: 1fr 420px;
+        gap: 3rem;
+        max-width: 1400px;
+        margin: 0 auto;
+        align-items: start;
+    }
+
+    .section-title {
+        font-size: 1.6rem;
+        font-weight: 700;
+        margin-bottom: 1.8rem;
+        color: var(--text-light);
+        padding-bottom: 0.8rem;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .items-count {
+        font-size: 0.9rem;
+        color: var(--text-muted);
+        background: rgba(129,140,248,0.15);
+        padding: 0.35rem 0.8rem;
+        border-radius: 50px;
+        margin-left: 0.8rem;
+    }
+
+    .promotion-active-badge {
+        background: var(--success);
+        color: white;
+        padding: 0.35rem 0.9rem;
+        border-radius: 50px;
+        font-size: 0.85rem;
+        margin-left: 0.8rem;
+        vertical-align: middle;
+    }
+
+    .cart-items-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2rem;
+    }
+
+    .cart-item-card {
+        display: grid;
+        grid-template-columns: 140px 1fr 200px;
+        gap: 2rem;
+        padding: 2rem;
+        border-radius: 20px;
+        align-items: center;
+    }
+
+    .has-promotion {
+        border-left: 4px solid var(--success);
+        background: rgba(16, 185, 129, 0.08);
+    }
+
+    .item-image {
+        aspect-ratio: 1 / 1;
+        overflow: hidden;
+        border-radius: 16px;
+        background: rgba(30, 41, 59, 0.4);
+        position: relative;
+    }
+
+    .product-img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        transition: transform 0.5s ease;
+    }
+
+    .cart-item-card:hover .product-img {
+        transform: scale(1.12);
+    }
+
+    .no-image {
+        height: 100%;
+        display: grid;
+        place-items: center;
+        color: var(--text-muted);
+        font-size: 1rem;
+        background: rgba(51,65,85,0.4);
+    }
+
+    .promo-ribbon-small {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        background: var(--success);
+        color: white;
+        padding: 0.35rem 0.9rem;
+        border-radius: 50px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        box-shadow: 0 2px 8px rgba(16,185,129,0.4);
+        z-index: 5;
+    }
+
+    .item-details {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        justify-content: center;
+    }
+
+    .product-name {
+        font-size: 1.3rem;
+        font-weight: 600;
+        line-height: 1.4;
+    }
+
+    .stock-status.success {
+        color: var(--success);
+        font-weight: 600;
+    }
+
+    .promotion-info {
+        padding: 0.6rem;
+        border-radius: 10px;
+        background: rgba(16, 185, 129, 0.12);
+        margin: 0.6rem 0;
+        font-size: 0.95rem;
+    }
+
+        .promotion-info small {
+            display: block;
+            margin-top: 0.3rem;
+            opacity: 0.9;
+        }
+
+    .promotion-note {
+        display: block;
+        color: var(--success);
+        font-size: 0.9rem;
+        margin-top: 0.5rem;
+    }
+
+    .quantity-control {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+    }
+
+        .quantity-control label {
+            font-weight: 600;
+            color: var(--text-light);
+            min-width: 100px;
+        }
+
+        .quantity-control input {
+            width: 100px;
+            padding: 0.7rem;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: rgba(51,65,85,0.6);
+            color: var(--text);
+            text-align: center;
+            font-size: 1rem;
+        }
+
+    .remove-btn {
+        color: var(--danger);
+        background: none;
+        border: none;
+        font-size: 1rem;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+    }
+
+        .remove-btn:hover {
+            color: #fca5a5;
+        }
+
+    .item-price {
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0.8rem;
+    }
+
+    .unit-price {
+        font-size: 1.1rem;
+        color: var(--text-muted);
+    }
+
+    .current-unit-price {
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: var(--primary-light);
+    }
+
+    .subtotal-price {
+        margin-top: 0.8rem;
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: var(--primary-light);
+    }
+
+    .order-summary-section {
+        position: sticky;
+        top: 2rem;
+        height: fit-content;
+        padding: 2.5rem;
+    }
+
+    .summary-details {
+        margin-bottom: 2.5rem;
+        padding-bottom: 2rem;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .summary-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.8rem 0;
+        font-size: 1.1rem;
+    }
+
+        .summary-row.total {
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--primary-light);
+            padding-top: 1.5rem;
+            margin-top: 1rem;
+            border-top: 2px solid var(--primary);
+        }
+
+    .grand-total {
+        font-size: 1.5rem !important;
+        padding: 1.2rem;
+        margin-top: 1.2rem;
+        border-top: 2px solid var(--primary);
+        background: rgba(129, 140, 248, 0.08);
+        border-radius: 12px;
+    }
+
+    .total-amount {
+        font-size: 1.9rem !important;
+    }
+
+    .promotion-row {
+        color: var(--success);
+        font-weight: 600;
+    }
+
+    .discount-row {
+        color: #f87171;
+        font-weight: 500;
+    }
+
+    .discount-amount {
+        color: #f87171 !important;
+    }
+
+    .form-group {
+        margin-bottom: 2rem;
+    }
+
+    .form-label {
+        display: block;
+        margin-bottom: 1rem;
+        font-weight: 600;
+        font-size: 1.2rem;
+    }
+
+    .registered-address-info,
+    .alert-warning {
+        padding: 1.2rem;
+        border-radius: 14px;
+        font-size: 1rem;
+        margin-bottom: 1.2rem;
+    }
+
+    .registered-address-info {
+        background: rgba(16, 185, 129, 0.15);
+        color: var(--success);
+    }
+
+    .alert-warning {
+        background: rgba(245, 158, 11, 0.15);
+        color: var(--warning);
+    }
+
+    .checkbox-group {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        margin-bottom: 1.2rem;
+    }
+
+    .form-input,
+    .form-select {
+        width: 100%;
+        padding: 1rem;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: rgba(51,65,85,0.6);
+        color: var(--text);
+        font-size: 1.05rem;
+    }
+
+        .form-input.readonly {
+            background: rgba(51,65,85,0.9);
+            color: var(--primary-light);
+            font-weight: 600;
+        }
+
+    .form-hint {
+        margin-top: 0.6rem;
+        color: var(--text-muted);
+        font-size: 0.95rem;
+    }
+
+    .validation-errors {
+        background: rgba(239,68,68,0.15);
+        padding: 1.2rem;
+        border-radius: 14px;
+        color: var(--danger);
+        margin-bottom: 2rem;
+    }
+
+    .btn-submit-order {
+        width: 100%;
+        padding: 1.4rem;
+        background: var(--primary);
+        color: white;
+        border: none;
+        border-radius: 16px;
+        font-size: 1.3rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        margin-top: 2rem;
+    }
+
+        .btn-submit-order:hover:not(:disabled) {
+            background: var(--primary-dark);
+            transform: translateY(-4px);
+        }
+
+    .empty-cart {
+        text-align: center;
+        padding: 5rem 2rem;
+        max-width: 700px;
+        margin: 0 auto;
+    }
+
+    .empty-icon {
+        font-size: 5rem;
+        color: var(--text-muted);
+        margin-bottom: 2rem;
+    }
+
+    .btn-primary {
+        padding: 1.2rem 3rem;
+        background: var(--primary);
+        color: white;
+        border: none;
+        border-radius: 16px;
+        font-weight: 600;
+        font-size: 1.2rem;
+        cursor: pointer;
+        margin-top: 2rem;
+        transition: all 0.3s;
+    }
+
+        .btn-primary:hover {
+            background: var(--primary-dark);
+            transform: translateY(-4px);
+        }
+
+    .loading-container {
+        min-height: 70vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .modern-spinner {
+        width: 90px;
+        height: 90px;
+        border: 8px solid rgba(129, 140, 248, 0.2);
+        border-top-color: var(--primary);
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+        margin-bottom: 2.5rem;
+    }
+
+    @@keyframes spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    @@media (max-width: 1200px) {
+        .cart-grid {
+            grid-template-columns: 1fr 380px;
+            gap: 2.5rem;
+        }
+    }
+
+    @@media (max-width: 992px) {
+        .cart-grid {
+            grid-template-columns: 1fr;
+            gap: 3rem;
+        }
+
+        .order-summary-section {
+            position: static;
+            margin: 0 auto;
+            max-width: 600px;
+        }
+    }
+
+    @@media (max-width: 768px) {
+        .cart-confirm-page {
+            padding: 1.5rem 3%;
+        }
+
+        .cart-item-card {
+            grid-template-columns: 120px 1fr;
+            gap: 1.5rem;
+            padding: 1.5rem;
+        }
+
+        .item-price {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding-top: 1.5rem;
+            border-top: 1px solid var(--border);
+        }
+    }
+
+    @@media (max-width: 480px) {
+        .cart-item-card {
+            grid-template-columns: 1fr;
+            text-align: center;
+        }
+
+        .item-image {
+            margin: 0 auto;
+        }
+
+        .quantity-control {
+            justify-content: center;
+        }
+    }
+</style>
+
+@code {
+    private List<CartService.CartItemCalculated> calculatedCartItems = new();
+    private string? userId;
+    private bool isLoading = true;
+    private OrderInputModel orderDetails = new();
+    private string? registeredAddress;
+    private bool useRegisteredAddress = true;
+
+    private class OrderInputModel
+    {
+        [Required(ErrorMessage = "عنوان التوصيل مطلوب")]
+        public string DeliveryAddress { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "طريقة الدفع مطلوبة")]
+        public string PaymentMethod { get; set; } = string.Empty;
+
+        // جديد
+        public string? TransactionReference { get; set; }   // رقم العملية / رقم الإيصال
+
+        // اختياري: يمكن إضافة تعليق إضافي من العميل
+        public string? PaymentNote { get; set; }
+
+    }
+
+    private decimal RegularDiscountAmount => calculatedCartItems
+        .Where(i => i.Product.HasDiscount)
+        .Sum(i => (i.Product.OriginalPrice.GetValueOrDefault() - i.Product.RetailPrice) * i.OriginalQuantity);
+
+    private string RegularDiscountFormatted => RegularDiscountAmount > 0
+        ? $"- {RegularDiscountAmount:N0} ج.م"
+        : "";
+
+    private string TotalPayableFormatted => calculatedCartItems
+        .Sum(i => i.Subtotal)
+        .ToString("N0");
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userPrincipal = auth.User;
+
+        if (!userPrincipal.Identity?.IsAuthenticated ?? true)
+        {
+            NavigationManager.NavigateTo("/Account/Login", true);
+            return;
+        }
+
+        var user = await UserManager.GetUserAsync(userPrincipal);
+        if (user == null)
+        {
+            NavigationManager.NavigateTo("/Account/Login", true);
+            return;
+        }
+
+        userId = user.Id;
+        registeredAddress = string.IsNullOrWhiteSpace(user.Adress) ? null : user.Adress.Trim();
+
+        if (!string.IsNullOrWhiteSpace(registeredAddress))
+        {
+            orderDetails.DeliveryAddress = registeredAddress;
+        }
+
+        await LoadCartAsync();
+        isLoading = false;
+    }
+
+    private async Task LoadCartAsync()
+    {
+        if (string.IsNullOrEmpty(userId))
+        {
+            calculatedCartItems = new();
+            CartState.Clear();
+            return;
+        }
+
+        calculatedCartItems = await CartService.GetCartItemsWithPromotionsAsync(userId);
+
+        CartState.SetQuantity(calculatedCartItems.Sum(x => x.OriginalQuantity));
+        CartState.AddedProductIds.Clear();
+
+        foreach (var item in calculatedCartItems)
+        {
+            CartState.AddProductId(item.Product.ProductId);
+        }
+
+        StateHasChanged();
+    }
+
+    private async Task RemoveFromCart(int productId)
+    {
+        if (string.IsNullOrEmpty(userId)) return;
+
+        await CartService.RemoveFromCartAsync(userId, productId);
+        await LoadCartAsync();
+
+        RadzenNotify.Notify(new NotificationMessage
+        {
+            Severity = NotificationSeverity.Info,
+            Summary = "تم الحذف",
+            Detail = "تم حذف المنتج من السلة",
+            Duration = 2000
+        });
+    }
+
+    private async Task UpdateQuantity(int productId, string? quantityStr)
+    {
+        if (string.IsNullOrEmpty(userId) || !int.TryParse(quantityStr, out int newQuantity) || newQuantity < 1)
+            return;
+
+        await CartService.UpdateQuantityAsync(userId, productId, newQuantity);
+        await LoadCartAsync();
+    }
+
+    private async Task SubmitOrder()
+    {
+        if (calculatedCartItems == null || !calculatedCartItems.Any())
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Warning,
+                Summary = "السلة فارغة",
+                Detail = "لا يمكن تقديم طلب بدون منتجات.",
+                Duration = 4000
+            });
+            return;
+        }
+        // التحقق اليدوي من رقم العملية عند اختيار محافظ أو انستاباي
+        if ((orderDetails.PaymentMethod == "محافظ كاش" ||
+             orderDetails.PaymentMethod == "انستاباي") &&
+            string.IsNullOrWhiteSpace(orderDetails.TransactionReference))
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "رقم العملية مطلوب",
+                Detail = "يرجى إدخال رقم الإيصال أو رقم العملية بعد التحويل",
+                Duration = 6000
+            });
+            return;
+        }
+
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+            var user = await UserManager.GetUserAsync(auth.User);
+
+            var customer = await db.Customers
+                .FirstOrDefaultAsync(c => c.Email.ToLower() == user.Email.ToLower());
+
+            if (customer == null)
+            {
+                customer = new Customer
+                {
+                    Name = user.UserName ?? "عميل",
+                    Email = user.Email,
+                    Phone = user.PhoneNumber ?? ""
+                };
+                db.Customers.Add(customer);
+                await db.SaveChangesAsync();
+            }
+
+            var newOrder = new OnlineOrder
+            {
+                OrderDate = DateTime.Now,
+                DeliveryAddress = orderDetails.DeliveryAddress,
+                PaymentStatus = "غير مدفوع",
+                OrderStatus = "قيد التنفيذ",
+                CustomerId = customer.CustomerId,
+                TotalAmount = calculatedCartItems.Sum(i => i.Subtotal),
+
+
+                PaymentMethod = orderDetails.PaymentMethod,
+                TransactionReference = orderDetails.TransactionReference?.Trim(),
+                PaymentNote = orderDetails.PaymentNote?.Trim(),
+                PaymentSubmittedAt = DateTime.Now,
+            };
+
+            // تمرير الكميات المطلوبة فقط (OriginalQuantity) لأن الهدايا تُحسب داخلياً
+            await ProductService.SaveOnlineOrderAsync(newOrder, calculatedCartItems);
+
+            await CartService.ClearCartAsync(userId);
+            CartState.Clear();
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Success,
+                Summary = "تم الطلب بنجاح",
+                Detail = "✅ تم تأكيد الطلب وسنتواصل معك قريباً!",
+                Duration = 5000
+            });
+
+            // إشعار للإداريين
+            await OrderHubContext.Clients.Group("Admins").SendAsync("NewOrder", new
+            {
+                OrderId = newOrder.OnlineOrderId,
+                CustomerName = customer.Name ?? "عميل",
+                Total = newOrder.TotalAmount,
+                Date = DateTime.Now.ToString("yyyy/MM/dd HH:mm")
+            });
+
+            NotificationService.NotifyNewOrder(
+                newOrder.OnlineOrderId,
+                customer.Name ?? "عميل",
+                newOrder.TotalAmount,
+                DateTime.Now.ToString("yyyy/MM/dd HH:mm")
+            );
+
+            // منطق الدفع عبر كاشير
+            if (orderDetails.PaymentMethod == "kashier")
+            {
+                var paymentUrl = KashierService.GeneratePaymentUrl(
+                    newOrder,
+                    customer.Name ?? user.UserName ?? "عميل",
+                    user.Email ?? "",
+                    user.PhoneNumber ?? ""
+                );
+
+                if (!string.IsNullOrWhiteSpace(paymentUrl))
+                {
+                    NavigationManager.NavigateTo(paymentUrl, forceLoad: true);
+                    return;
+                }
+            }
+
+            NavigationManager.NavigateTo("/OnlineOrders");
+        }
+        catch (Exception ex)
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "خطأ",
+                Detail = $"حدث خطأ أثناء تنفيذ الطلب: {ex.Message}",
+                Duration = 5000
+            });
+        }
+    }
+
+    private void GoToHome()
+    {
+        NavigationManager.NavigateTo("/");
+    }
+
+    public void Dispose()
+    {
+    }
+}

@@ -1,0 +1,215 @@
+﻿@inject IJSRuntime JSRuntime
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+
+<RadzenButton Icon="print" Text="طباعة" Click="@OpenPrintDialog" Visible="@(Invoice != null)" />
+
+@if (showPrintDialog)
+{
+    <RadzenDialog Title="طباعة الفاتورة" @bind-Visible="@showPrintDialog">
+        <div class="row">
+            <div class="col-md-6">
+                <RadzenLabel Text="نوع الطابعة" />
+                <RadzenDropDown @bind-Value="printerType" Data=@printerTypes TValue="string" />
+            </div>
+            <div class="col-md-6">
+                <RadzenLabel Text="عدد النسخ" />
+                <RadzenNumeric @bind-Value="copiesCount" Min="1" Max="10" />
+            </div>
+        </div>
+        <div class="row mt-3">
+            <div class="col-md-12">
+                <RadzenCheckBox @bind-Value="includeCustomerDetails" Text="تضمين بيانات العميل" />
+            </div>
+            <div class="col-md-12">
+                <RadzenCheckBox @bind-Value="includePaymentDetails" Text="تضمين تفاصيل الدفع" />
+            </div>
+        </div>
+
+        <div class="row mt-4">
+            <div class="col-md-12 text-end">
+                <RadzenButton Text="معاينة قبل الطباعة" Icon="preview"
+                              Click="@(() => ShowPrintPreview())"
+                              ButtonStyle="ButtonStyle.Info" />
+                <RadzenButton Text="طباعة" Icon="print"
+                              Click="@(() => PrintInvoice())"
+                              ButtonStyle="ButtonStyle.Primary" />
+                <RadzenButton Text="إلغاء" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => showPrintDialog = false)" />
+            </div>
+        </div>
+    </RadzenDialog>
+}
+
+@if (showPrintPreview)
+{
+    <RadzenDialog @bind-Visible="@showPrintPreview" Style="width: 80vw; max-width: 1000px;">
+        <div class="print-preview">
+            <div id="printable-content">
+                <div class="print-header">
+                    <div class="company-info">
+                        <h2>@companyName</h2>
+                        <p>@companyAddress</p>
+                        <p>هاتف: @companyPhone | بريد إلكتروني: @companyEmail</p>
+                    </div>
+                    <div class="invoice-header">
+                        <h1>فاتورة مبيعات</h1>
+                        <h3>رقم #@Invoice?.InvoiceId</h3>
+                    </div>
+                </div>
+
+                <div class="invoice-details">
+                    <div class="row">
+                        <div class="col-6">
+                            <p><strong>التاريخ:</strong> @Invoice?.InvoiceDate.ToString("yyyy-MM-dd HH:mm")</p>
+                            @if (includeCustomerDetails && Invoice?.Customer != null)
+                            {
+                                <p><strong>العميل:</strong> @Invoice.Customer.Name</p>
+                                <p><strong>الهاتف:</strong> @(Invoice.Customer.Phone ?? "غير متوفر")</p>
+                                <p><strong>العنوان:</strong> @(Invoice.Customer.Address ?? "غير متوفر")</p>
+                            }
+                        </div>
+                        <div class="col-6 text-end">
+                            <p><strong>نوع البيع:</strong> @Invoice?.SaleType</p>
+                            @* <p><strong>المستخدم:</strong> @Invoice?.CreatedByUser?.FullName</p> *@
+                            <p><strong>المنفذ:</strong> @Invoice?.Outlet?.Name</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="products-table">
+                    <table class="table table-bordered">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>المنتج</th>
+                                <th>الكمية</th>
+                                <th>السعر</th>
+                                <th>المجموع</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var (item, index) in Invoice?.InvoiceItems.Select((item, i) => (item, i + 1)))
+                            {
+                                <tr>
+                                    <td>@index</td>
+                                    <td>@item.Product.Name</td>
+                                    <td>@item.Quantity</td>
+                                    <td>@item.UnitPrice.ToString("N2")</td>
+                                    <td>@item.Total.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="4" class="text-end"><strong>المجموع الكلي:</strong></td>
+                                <td><strong>@Invoice?.TotalAmount.ToString("N2")</strong></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                @if (includePaymentDetails && Invoice?.Payments?.Any() == true)
+                {
+                    <div class="payments-section">
+                        <h4>المدفوعات</h4>
+                        <table class="table table-bordered">
+                            <thead>
+                                <tr>
+                                    <th>طريقة الدفع</th>
+                                    <th>المبلغ</th>
+                                    <th>التاريخ</th>
+                                    <th>حالة الدفع</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var payment in Invoice.Payments)
+                                {
+                                    <tr>
+                                        <td>@payment.PaymentType</td>
+                                        <td>@payment.Amount.ToString("N2")</td>
+                                        <td>@payment.PaymentDate?.ToString("yyyy-MM-dd HH:mm")</td>
+                                        <td>@(payment.IsPaid ? "مسدد" : "غير مسدد")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <div class="invoice-footer">
+                    <div class="row">
+                        <div class="col-6">
+                            <p><strong>ملاحظات:</strong></p>
+                            <p>@(Invoice?.Notes ?? "لا توجد ملاحظات")</p>
+                        </div>
+                        <div class="col-6 text-end">
+                            <div class="signature">
+                                <p>توقيع المسؤول</p>
+                                <div class="signature-line"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="print-watermark">
+                        <p>@companyName - @DateTime.Now.ToString("yyyy")</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row mt-4">
+            <div class="col-md-12 text-end">
+                <RadzenButton Text="طباعة" Icon="print" ButtonStyle="ButtonStyle.Primary"
+                              Click="@PrintInvoice" />
+                <RadzenButton Text="إغلاق" ButtonStyle="ButtonStyle.Light"
+                              Click="@(() => showPrintPreview = false)" />
+            </div>
+        </div>
+    </RadzenDialog>
+}
+
+@code {
+    [Parameter]
+    public Invoice Invoice { get; set; }
+
+    private bool showPrintDialog;
+    private bool showPrintPreview;
+    private string printerType = "default";
+    private int copiesCount = 1;
+    private bool includeCustomerDetails = true;
+    private bool includePaymentDetails = true;
+
+    private List<string> printerTypes = new() { "افتراضية", "PDF", "طابعة فعلية" };
+
+    // معلومات الشركة (يمكن جلبها من قاعدة البيانات)
+    private string companyName = "شركة التجارة العامة";
+    private string companyAddress = "شارع الملك فيصل، الرياض، المملكة العربية السعودية";
+    private string companyPhone = "0112345678";
+    private string companyEmail = "info@company.com";
+
+    private void OpenPrintDialog()
+    {
+        showPrintDialog = true;
+    }
+
+    private void ShowPrintPreview()
+    {
+        showPrintDialog = false;
+        showPrintPreview = true;
+    }
+
+    private async Task PrintInvoice()
+    {
+        showPrintPreview = false;
+
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("printInvoice", copiesCount);
+            NotificationService.Notify(NotificationSeverity.Success, "تمت الطباعة", "تم إرسال الفاتورة للطباعة بنجاح");
+        }
+        catch (Exception ex)
+        {
+            NotificationService.Notify(NotificationSeverity.Error, "خطأ في الطباعة", ex.Message);
+        }
+    }
+}

@@ -1,0 +1,210 @@
+﻿@page "/Account/Manage"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services
+
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject IdentityUserAccessor UserAccessor
+@inject IdentityRedirectManager RedirectManager
+@inject CustomerService CustomerService
+
+<PageTitle>إدارة الملف الشخصي</PageTitle>
+
+<div class="bg-gradient-to-br from-teal-200 via-indigo-200 to-pink-200 flex items-center justify-center min-h-screen font-sans" dir="rtl">
+    <div class="container mx-auto px-6 py-16 max-w-lg">
+        <h1 class="text-5xl font-extrabold text-center text-indigo-900 mb-12 animate-fade-in">إدارة الملف الشخصي</h1>
+
+        <div class="bg-white p-10 rounded-3xl shadow-2xl transform transition-all duration-500 animate-slide-in">
+            <h2 class="text-3xl font-bold text-indigo-800 mb-8 text-center">تحديث المعلومات الشخصية</h2>
+
+            @if (!string.IsNullOrEmpty(statusMessage))
+            {
+                <div class="@(isErrorMessage ? "bg-red-50 border-l-4 border-red-500 text-red-700" : "bg-green-50 border-l-4 border-green-500 text-green-700") p-4 mb-6 rounded-lg animate-pulse" role="alert">
+                    @statusMessage
+                </div>
+            }
+
+            @if (isLoading)
+            {
+                <div class="flex justify-center mb-6">
+                    <div class="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-600"></div>
+                </div>
+            }
+
+            <EditForm Model="Input" FormName="profile" OnValidSubmit="OnValidSubmitAsync" class="space-y-6 text-right">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-red-500 text-sm font-semibold" role="alert" />
+
+                <div class="mb-3">
+                    <input type="text" value="@username" readonly class="w-full p-4 border border-gray-200 rounded-xl bg-gray-50 text-gray-900 cursor-not-allowed" placeholder="اسم المستخدم" />
+                </div>
+
+                <div class="mb-3">
+                    <InputText @bind-Value="Input.Email" class="w-full p-4 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50 text-gray-900 placeholder-gray-400" placeholder="البريد الإلكتروني" />
+                    <ValidationMessage For="() => Input.Email" class="text-red-500 text-sm mt-1" />
+                </div>
+
+                <div class="mb-3">
+                    <InputText @bind-Value="Input.PhoneNumber" class="w-full p-4 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50 text-gray-900 placeholder-gray-400" placeholder="رقم الهاتف" />
+                    <ValidationMessage For="() => Input.PhoneNumber" class="text-red-500 text-sm mt-1" />
+                </div>
+
+                <button type="submit" disabled="@isLoading" class="w-full bg-indigo-600 text-white p-4 rounded-xl hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-1">
+                    @if (isLoading)
+                    {
+                        <span>جارٍ حفظ التغييرات...</span>
+                    }
+                    else
+                    {
+                        <span>حفظ</span>
+                    }
+                </button>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+<style>
+    @@keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .animate-fade-in {
+        animation: fadeIn 0.6s ease-out;
+    }
+
+    @@keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateX(30px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+
+    .animate-slide-in {
+        animation: slideIn 0.6s ease-out;
+    }
+</style>
+
+@code {
+    private ApplicationUser user = default!;
+    private string? username;
+    private string? phoneNumber;
+    private string? email;
+    private string? statusMessage;
+    private bool isErrorMessage;
+    private bool isLoading;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            user = await UserAccessor.GetRequiredUserAsync(HttpContext);
+            username = await UserManager.GetUserNameAsync(user);
+            phoneNumber = await UserManager.GetPhoneNumberAsync(user);
+            email = await UserManager.GetEmailAsync(user);
+
+            Input.PhoneNumber ??= phoneNumber;
+            Input.Email ??= email;
+        }
+        catch (Exception)
+        {
+            statusMessage = "خطأ: فشل في تحميل بيانات المستخدم.";
+            isErrorMessage = true;
+        }
+    }
+
+    private async Task OnValidSubmitAsync()
+    {
+        isLoading = true;
+        statusMessage = null;
+        isErrorMessage = false;
+        StateHasChanged();
+
+        try
+        {
+            // تحديث البريد الإلكتروني
+            if (Input.Email != email)
+            {
+                var emailResult = await UserManager.SetEmailAsync(user, Input.Email!);
+                if (!emailResult.Succeeded)
+                {
+                    statusMessage = "خطأ: فشل في تحديث البريد الإلكتروني.";
+                    isErrorMessage = true;
+                    return;
+                }
+            }
+
+            // تحديث رقم الهاتف
+            if (Input.PhoneNumber != phoneNumber)
+            {
+                var phoneResult = await UserManager.SetPhoneNumberAsync(user, Input.PhoneNumber!);
+                if (!phoneResult.Succeeded)
+                {
+                    statusMessage = "خطأ: فشل في تحديث رقم الهاتف.";
+                    isErrorMessage = true;
+                    return;
+                }
+
+                // تحديث رقم الهاتف في جدول العملاء عبر خدمة العملاء
+                var customer = await CustomerService.GetCustomerByEmailAsync(Input.Email!);
+                if (customer != null)
+                {
+                    customer.Phone = Input.PhoneNumber;
+                    await CustomerService.UpdateCustomerAsync(customer);
+                }
+            }
+
+            await SignInManager.RefreshSignInAsync(user);
+
+            statusMessage = "تم تحديث ملفك الشخصي بنجاح.";
+            isErrorMessage = false;
+
+            // تحديث القيم المحلية بعد التحديث
+            email = Input.Email;
+            phoneNumber = Input.PhoneNumber;
+        }
+        catch (Exception ex)
+        {
+            statusMessage = $"خطأ غير متوقع: {ex.Message}";
+            isErrorMessage = true;
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private sealed class InputModel
+    {
+        [Required(ErrorMessage = "البريد الإلكتروني مطلوب.")]
+        [EmailAddress(ErrorMessage = "البريد الإلكتروني غير صالح.")]
+        public string? Email { get; set; }
+
+        [Phone(ErrorMessage = "رقم الهاتف غير صالح.")]
+        public string? PhoneNumber { get; set; }
+    }
+}

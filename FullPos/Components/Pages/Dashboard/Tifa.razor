@@ -1,0 +1,344 @@
+﻿@page "/tifa"
+@using Radzen
+@using Radzen.Blazor
+@using FullPos.Services
+@using FullPos.Models
+@using FullPos.Services.DTO
+@using System.Globalization
+@inject InvoiceService InvoiceService
+@inject PurchaseInvoiceService PurchaseInvoiceService
+@inject ProductService ProductService
+@inject OutletService OutletService
+@inject CustomerService CustomerService
+@inject NotificationService NotificationService
+@inject DialogService DialogService
+@rendermode InteractiveServer
+
+<PageTitle>لوحة التحكم المتقدمة - Tifa</PageTitle>
+
+<RadzenLayout Style="height: 100vh; overflow: auto; background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);">
+    <!-- Header مع الفلاتر -->
+    <RadzenHeader>
+        <RadzenStack Orientation="Orientation.Horizontal"
+                     AlignItems="AlignItems.Center"
+                     Gap="1rem"
+                     Wrap="FlexWrap.Wrap"
+                     Style="padding: 1rem;">
+            <RadzenImage Path="/images/logo/salesboxlogo.png"
+                         Style="width: 50px; height: 50px; border-radius: 50%;"
+                         AlternateText="شعار SalesBox" />
+            <RadzenLabel Text="لوحة تحكم SalesBox" TextStyle="TextStyle.H5" />
+            <RadzenSpacer />
+            <RadzenDatePicker @bind-Value="@fromDate"
+                              DateFormat="dd/MM/yyyy"
+                              Placeholder="من تاريخ"
+                              Style="width: 160px;" />
+            <RadzenDatePicker @bind-Value="@toDate"
+                              DateFormat="dd/MM/yyyy"
+                              Placeholder="إلى تاريخ"
+                              Style="width: 160px;" />
+            <RadzenDropDown @bind-Value="@selectedOutletId"
+                            Data="@outlets"
+                            TextProperty="Name"
+                            ValueProperty="OutletId"
+                            Placeholder="جميع الفروع"
+                            AllowClear="true"
+                            Style="width: 200px;" />
+            <RadzenButton Icon="refresh"
+                          ButtonStyle="ButtonStyle.Primary"
+                          Click="@RefreshData"
+                          Text="تحديث البيانات" />
+        </RadzenStack>
+    </RadzenHeader>
+
+    <RadzenBody Style="padding: 1.5rem;">
+        @if (isLoading)
+        {
+            <RadzenCard Style="text-align: center; padding: 4rem; margin: 3rem auto; max-width: 700px;">
+                <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" ShowValue="false" />
+                <RadzenText TextStyle="TextStyle.H6" Style="margin-top: 1.5rem; color: #495057;">
+                    جاري تحميل لوحة التحكم...
+                </RadzenText>
+            </RadzenCard>
+        }
+        else
+        {
+            <RadzenTabs RenderMode="TabRenderMode.Client"
+                        Style="border-radius: 12px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.1);">
+                <Tabs>
+                    <!-- تبويب النظرة العامة -->
+                    <RadzenTabsItem Text="نظرة عامة">
+                        <RadzenRow Gap="1rem">
+                            <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+                                <RadzenCard Variant="Variant.Filled" Style="background: linear-gradient(135deg, #667eea, #764ba2); color: white; height: 100%;">
+                                    <RadzenStack Gap="0.5rem" AlignItems="AlignItems.Center">
+                                        <RadzenIcon Icon="attach_money" Style="font-size: 2.5rem;" />
+                                        <RadzenText TextStyle="TextStyle.Subtitle2">إجمالي المبيعات</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.H4" Style="font-weight: bold;">@FormatMoney(totalSales)</RadzenText>
+                                    </RadzenStack>
+                                </RadzenCard>
+                            </RadzenColumn>
+                            <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+                                <RadzenCard Variant="Variant.Filled" Style="background: linear-gradient(135deg, #11998e, #38ef7d); color: white; height: 100%;">
+                                    <RadzenStack Gap="0.5rem" AlignItems="AlignItems.Center">
+                                        <RadzenIcon Icon="shopping_basket" Style="font-size: 2.5rem;" />
+                                        <RadzenText TextStyle="TextStyle.Subtitle2">إجمالي المشتريات</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.H4" Style="font-weight: bold;">@FormatMoney(totalPurchases)</RadzenText>
+                                    </RadzenStack>
+                                </RadzenCard>
+                            </RadzenColumn>
+                            <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+                                <RadzenCard Variant="Variant.Filled" Style="background: linear-gradient(135deg, #f2994a, #f2c94c); color: white; height: 100%;">
+                                    <RadzenStack Gap="0.5rem" AlignItems="AlignItems.Center">
+                                        <RadzenIcon Icon="receipt" Style="font-size: 2.5rem;" />
+                                        <RadzenText TextStyle="TextStyle.Subtitle2">عدد الفواتير</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.H4" Style="font-weight: bold;">@FormatNumber(invoiceCount)</RadzenText>
+                                    </RadzenStack>
+                                </RadzenCard>
+                            </RadzenColumn>
+                            <RadzenColumn SizeMD="3" SizeSM="6" SizeXS="12">
+                                <RadzenCard Variant="Variant.Filled" Style="background: linear-gradient(135deg, #6a11cb, #2575fc); color: white; height: 100%;">
+                                    <RadzenStack Gap="0.5rem" AlignItems="AlignItems.Center">
+                                        <RadzenIcon Icon="trending_up" Style="font-size: 2.5rem;" />
+                                        <RadzenText TextStyle="TextStyle.Subtitle2">متوسط الفاتورة</RadzenText>
+                                        <RadzenText TextStyle="TextStyle.H4" Style="font-weight: bold;">@FormatMoney(avgInvoice)</RadzenText>
+                                    </RadzenStack>
+                                </RadzenCard>
+                            </RadzenColumn>
+                        </RadzenRow>
+
+                        <!-- الرسوم البيانية -->
+                        <RadzenRow Gap="1rem" Style="margin-top: 1.5rem;">
+                            <RadzenColumn SizeMD="6" SizeXS="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">المبيعات اليومية</RadzenText>
+                                    <RadzenChart>
+                                        <RadzenColumnSeries Data="@dailySales" CategoryProperty="Label" ValueProperty="Total" Title="المبيعات" Fill="#28a745" />
+                                        <RadzenColumnOptions Radius="4" />
+                                        <RadzenValueAxis Formatter="@(v => FormatMoney(Convert.ToDecimal(v)))" />
+                                    </RadzenChart>
+                                </RadzenCard>
+                            </RadzenColumn>
+                            <RadzenColumn SizeMD="6" SizeXS="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">المشتريات اليومية</RadzenText>
+                                    <RadzenChart>
+                                        <RadzenLineSeries Data="@dailyPurchases" CategoryProperty="Label" ValueProperty="Total" Title="المشتريات" Smooth="true" Stroke="#007bff" />
+                                        <RadzenValueAxis Formatter="@(v => FormatMoney(Convert.ToDecimal(v)))" />
+                                    </RadzenChart>
+                                </RadzenCard>
+                            </RadzenColumn>
+                        </RadzenRow>
+
+                        <RadzenRow Gap="1rem" Style="margin-top: 1.5rem;">
+                            <RadzenColumn SizeMD="6" SizeXS="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">المبيعات حسب الفرع</RadzenText>
+                                    <RadzenChart>
+                                        <RadzenPieSeries Data="@salesByOutlet" CategoryProperty="OutletName" ValueProperty="TotalSales" />
+                                    </RadzenChart>
+                                </RadzenCard>
+                            </RadzenColumn>
+                            <RadzenColumn SizeMD="6" SizeXS="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">المشتريات حسب المورد</RadzenText>
+                                    <RadzenChart>
+                                        <RadzenDonutSeries Data="@purchasesBySupplier" CategoryProperty="SupplierName" ValueProperty="TotalPurchases" />
+                                    </RadzenChart>
+                                </RadzenCard>
+                            </RadzenColumn>
+                        </RadzenRow>
+                    </RadzenTabsItem>
+
+                    <!-- تبويب المنتجات -->
+                    <RadzenTabsItem Text="المنتجات">
+                        <RadzenRow Gap="1rem">
+                            <RadzenColumn Size="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">أكثر المنتجات مبيعاً</RadzenText>
+                                    <RadzenDataGrid AllowColumnResize="true"
+                                                    AllowSorting="true"
+                                                    AllowFiltering="true"
+                                                    Data="@topSellingProducts"
+                                                    TItem="TopProductDto"
+                                                    PagerHorizontalAlign="HorizontalAlign.Justify">
+                                        <Columns>
+                                            <RadzenDataGridColumn Property="ProductName" Title="اسم المنتج" />
+                                            <RadzenDataGridColumn Property="QuantitySold" Title="الكمية المباعة" TextAlign="TextAlign.Right" />
+                                        </Columns>
+                                    </RadzenDataGrid>
+                                </RadzenCard>
+                            </RadzenColumn>
+                        </RadzenRow>
+
+                        <RadzenRow Gap="1rem" Style="margin-top: 1.5rem;">
+                            <RadzenColumn Size="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">المنتجات منخفضة المخزون</RadzenText>
+                                    <RadzenDataGrid AllowColumnResize="true"
+                                                    AllowSorting="true"
+                                                    AllowFiltering="true"
+                                                    Data="@lowStockProducts"
+                                                    TItem="LowStockProductDto">
+                                        <Columns>
+                                            <RadzenDataGridColumn Property="ProductName" Title="اسم المنتج" />
+                                            <RadzenDataGridColumn Property="QuantityInStock" Title="الكمية الإجمالية" TextAlign="TextAlign.Right" />
+                                            <RadzenDataGridColumn Title="تفاصيل الفروع">
+                                                <Template Context="item">
+                                                    @string.Join(" • ", item.OutletDetails)
+                                                </Template>
+                                            </RadzenDataGridColumn>
+                                        </Columns>
+                                    </RadzenDataGrid>
+                                </RadzenCard>
+                            </RadzenColumn>
+                        </RadzenRow>
+                    </RadzenTabsItem>
+
+                    <!-- تبويب العملاء -->
+                    <RadzenTabsItem Text="العملاء">
+                        <RadzenCard>
+                            <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">أفضل العملاء حسب الإنفاق</RadzenText>
+                            <RadzenDataGrid Data="@topCustomers"
+                                            TItem="CustomerReportDto"
+                                            AllowSorting="true"
+                                            AllowFiltering="true">
+                                <Columns>
+                                    <RadzenDataGridColumn Property="Name" Title="اسم العميل" />
+                                    <RadzenDataGridColumn Property="InvoiceCount" Title="عدد الفواتير" TextAlign="TextAlign.Right" />
+                                    <RadzenDataGridColumn Property="TotalPurchases" Title="إجمالي المشتريات" FormatString="{0:C}" TextAlign="TextAlign.Right" />
+                                    <RadzenDataGridColumn Property="TotalPaid" Title="المدفوع" FormatString="{0:C}" TextAlign="TextAlign.Right" />
+                                </Columns>
+                            </RadzenDataGrid>
+                        </RadzenCard>
+                    </RadzenTabsItem>
+
+                    <!-- تبويب التقارير المتقدمة -->
+                    <RadzenTabsItem Text="تقارير متقدمة">
+                        <RadzenRow Gap="1rem">
+                            <RadzenColumn SizeMD="6" SizeXS="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">المبيعات الأسبوعية حسب الفرع</RadzenText>
+                                    <RadzenChart>
+                                        <RadzenStackSeries Data="@weeklySalesByOutlet"
+                                                           CategoryProperty="Date"
+                                                           ValueProperty="TotalSales"
+                                                           Stack="true">
+                                            @foreach (var grp in weeklySalesByOutlet.GroupBy(x => x.OutletName))
+                                            {
+                                                <RadzenSeries Data="@grp.ToList()" Title="@grp.Key" />
+                                            }
+                                        </RadzenStackSeries>
+                                        <RadzenValueAxis Formatter="@(v => FormatMoney(Convert.ToDecimal(v)))" />
+                                    </RadzenChart>
+                                </RadzenCard>
+                            </RadzenColumn>
+
+                            <RadzenColumn SizeMD="6" SizeXS="12">
+                                <RadzenCard>
+                                    <RadzenText TextStyle="TextStyle.H6" Style="margin-bottom: 1rem;">سجل نقل المخزون الأخير</RadzenText>
+                                    <RadzenDataGrid Data="@transferLogs.Take(10)"
+                                                    TItem="StockTransferLog"
+                                                    AllowSorting="true">
+                                        <Columns>
+                                            <RadzenDataGridColumn Property="Product.Name" Title="المنتج" />
+                                            <RadzenDataGridColumn Property="FromOutlet.Name" Title="من فرع" />
+                                            <RadzenDataGridColumn Property="ToOutlet.Name" Title="إلى فرع" />
+                                            <RadzenDataGridColumn Property="Quantity" Title="الكمية" TextAlign="TextAlign.Right" />
+                                            <RadzenDataGridColumn Property="TransferDate" Title="التاريخ" FormatString="{0:dd/MM/yyyy}" />
+                                        </Columns>
+                                    </RadzenDataGrid>
+                                </RadzenCard>
+                            </RadzenColumn>
+                        </RadzenRow>
+                    </RadzenTabsItem>
+                </Tabs>
+            </RadzenTabs>
+        }
+    </RadzenBody>
+
+    <RadzenFooter Style="text-align: center; padding: 1rem; background: #343a40; color: white;">
+        © @DateTime.Now.Year SalesBox - نظام إدارة نقاط البيع والمخازن
+    </RadzenFooter>
+</RadzenLayout>
+
+@code {
+    private bool isLoading = true;
+    private DateTime fromDate = DateTime.Today.AddDays(-30);
+    private DateTime toDate = DateTime.Today;
+    private int? selectedOutletId = null;
+    private List<Outlet> outlets = new();
+    private CultureInfo culture = new CultureInfo("ar-EG");
+
+    // KPI
+    private decimal totalSales;
+    private decimal totalPurchases;
+    private int invoiceCount;
+    private decimal avgInvoice;
+
+    // Charts
+    private List<SalesChartDto> dailySales = new();
+    private List<PurchaseChartDto> dailyPurchases = new();
+    private List<OutletSalesDto> salesByOutlet = new();
+    private List<SupplierPurchaseDto> purchasesBySupplier = new();
+    private List<OutletWeeklySales> weeklySalesByOutlet = new();
+
+    // Tables
+    private List<TopProductDto> topSellingProducts = new();
+    private List<LowStockProductDto> lowStockProducts = new();
+    private List<CustomerReportDto> topCustomers = new();
+    private List<StockTransferLog> transferLogs = new();
+
+    // دوال تنسيق آمنة
+    private string FormatMoney(decimal value) => value.ToString("C", culture);
+    private string FormatMoney(decimal? value) => value?.ToString("C", culture) ?? "—";
+    private string FormatNumber(int value) => value.ToString("N0", culture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task RefreshData()
+    {
+        isLoading = true;
+        await LoadDataAsync();
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        try
+        {
+            outlets = await OutletService.GetAllOutletAsync() ?? new List<Outlet>();
+
+            var salesKpi = await InvoiceService.GetSalesKpiAsync(fromDate, toDate, selectedOutletId);
+            totalSales = salesKpi.TotalSales;
+            invoiceCount = salesKpi.InvoiceCount;
+            avgInvoice = salesKpi.AvgInvoice;
+
+            var purchaseKpi = await PurchaseInvoiceService.GetPurchaseKpiAsync(fromDate, toDate, selectedOutletId);
+            totalPurchases = purchaseKpi.TotalPurchases;
+
+            dailySales = await InvoiceService.GetDailySalesAsync(fromDate, toDate, selectedOutletId) ?? new();
+            dailyPurchases = await PurchaseInvoiceService.GetDailyPurchasesAsync(fromDate, toDate, selectedOutletId) ?? new();
+            salesByOutlet = await InvoiceService.GetSalesByOutletAsync(fromDate, toDate) ?? new();
+            purchasesBySupplier = await PurchaseInvoiceService.GetPurchasesBySupplierAsync(fromDate, toDate, selectedOutletId) ?? new();
+            weeklySalesByOutlet = await InvoiceService.GetWeeklySalesByOutletAsync() ?? new();
+
+            topSellingProducts = await InvoiceService.GetTopSellingProductsAsync() ?? new();
+            lowStockProducts = await ProductService.GetGroupedLowStockAsync() ?? new();
+            topCustomers = await CustomerService.GetCustomerPurchaseReportsAsync() ?? new();
+            transferLogs = await ProductService.GetTransferLogsAsync() ?? new();
+        }
+        catch (Exception ex)
+        {
+            await DialogService.Alert($"حدث خطأ أثناء تحميل البيانات:\n{ex.Message}", "خطأ");
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

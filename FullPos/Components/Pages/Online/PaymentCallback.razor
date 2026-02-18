@@ -1,0 +1,164 @@
+﻿@page "/PaymentCallback"
+@inject NavigationManager NavigationManager
+@inject Radzen.NotificationService RadzenNotify
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IConfiguration Configuration   // للوصول إلى Secret Key من appsettings
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using FullPos.Data
+@using FullPos.Models
+@using System.Security.Cryptography
+@using System.Text
+@rendermode InteractiveServer
+
+<div class="payment-callback-page glass" style="min-height: 70vh; display: flex; align-items: center; justify-content: center; padding: 3rem; text-align: center;">
+    <div>
+        <h3 class="text-white">جاري التحقق من نتيجة الدفع...</h3>
+        <div class="modern-spinner mt-4" style="margin: 0 auto;"></div>
+        <p class="mt-3 text-muted">يرجى الانتظار قليلاً</p>
+    </div>
+</div>
+
+@code {
+
+    [SupplyParameterFromQuery(Name = "order")]
+    public string? MerchantOrderId { get; set; }  // هنا هيجي الـ merchantOrderId اللي أرسلناه
+
+    [SupplyParameterFromQuery(Name = "paymentStatus")]
+    public string? PaymentStatus { get; set; }
+
+    [SupplyParameterFromQuery(Name = "signature")]
+    public string? Signature { get; set; }
+
+
+    [SupplyParameterFromQuery(Name = "order")]
+    public string? OrderReference { get; set; }
+
+
+    [SupplyParameterFromQuery(Name = "amount")]
+    public string? Amount { get; set; }
+
+    [SupplyParameterFromQuery(Name = "currency")]
+    public string? Currency { get; set; }
+
+
+    [SupplyParameterFromQuery(Name = "orderId")]
+    public int? OrderId { get; set; }  // الـ ID الخاص بـ OnlineOrder اللي أرسلناه في الـ redirectUrl
+
+    protected override async Task OnInitializedAsync()
+    {
+        // 1. التحقق الأساسي من وجود بيانات مهمة
+        if (string.IsNullOrWhiteSpace(PaymentStatus) || string.IsNullOrWhiteSpace(OrderReference) ||
+            string.IsNullOrWhiteSpace(Signature) || !OrderId.HasValue || OrderId.Value <= 0)
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "خطأ في البيانات",
+                Detail = "بيانات الدفع غير كاملة أو تالفة. يرجى المحاولة مرة أخرى.",
+                Duration = 6000
+            });
+            NavigationManager.NavigateTo("/CartConfirm");
+            return;
+        }
+
+        // 2. جلب Secret Key من الإعدادات
+        var secretKey = Configuration["Kashier:SecretKey"];
+        if (string.IsNullOrWhiteSpace(secretKey))
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "خطأ في الإعدادات",
+                Detail = "تعذر التحقق من الدفع بسبب مشكلة في إعدادات البوابة.",
+                Duration = 5000
+            });
+            NavigationManager.NavigateTo("/");
+            return;
+        }
+
+        // 3. حساب الـ signature المتوقع (الصيغة الشائعة في Kashier HPP: amount + currency + orderReference + secret)
+        var expectedSignature = ComputeSHA256($"{Amount ?? "0"}{Currency ?? "EGP"}{OrderReference ?? ""}{secretKey}");
+
+        // 4. التحقق من مطابقة التوقيع (أهم خطوة أمان)
+        if (Signature != expectedSignature)
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "تحذير أمان",
+                Detail = "التوقيع غير مطابق – لا يمكن الوثوق بنتيجة الدفع.",
+                Duration = 8000
+            });
+            NavigationManager.NavigateTo("/OnlineOrders");
+            return;
+        }
+
+        // 5. جلب الطلب من قاعدة البيانات
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var order = await db.OnlineOrders.FindAsync(OrderId.Value);
+        if (order == null)
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "الطلب غير موجود",
+                Detail = "تعذر العثور على الطلب المرتبط.",
+                Duration = 5000
+            });
+            NavigationManager.NavigateTo("/");
+            return;
+        }
+
+        // 6. تحديث حالة الطلب بناءً على paymentStatus
+        // القيم الشائعة في Kashier: SUCCESS / FAILED / PENDING / CANCELED / REFUNDED / ...
+        var normalizedStatus = PaymentStatus?.ToUpperInvariant() ?? "";
+
+        if (normalizedStatus == "SUCCESS" || normalizedStatus.Contains("SUCCESS") || normalizedStatus == "PAID" || normalizedStatus == "APPROVED")
+        {
+            order.PaymentStatus = "مدفوع";
+            order.OrderStatus = "مدفوع - جاري التجهيز";
+            // يمكن إضافة: order.PaidAmount = decimal.Parse(Amount ?? "0"); إلخ
+
+            await db.SaveChangesAsync();
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Success,
+                Summary = "تم الدفع بنجاح!",
+                Detail = $"تم دفع الطلب رقم {order.OnlineOrderId} بنجاح. شكراً لتسوقك معنا!",
+                Duration = 8000
+            });
+
+            NavigationManager.NavigateTo($"/OnlineOrders?orderId={order.OnlineOrderId}");
+        }
+        else
+        {
+            // فشل أو إلغاء أو معلق
+            order.PaymentStatus = "فشل الدفع";
+            order.OrderStatus = $"فشل الدفع ({normalizedStatus})";
+
+            await db.SaveChangesAsync();
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "فشل عملية الدفع",
+                Detail = $"حالة الدفع: {normalizedStatus}. يرجى المحاولة مرة أخرى أو اختيار طريقة دفع أخرى.",
+                Duration = 8000
+            });
+
+            NavigationManager.NavigateTo("/CartConfirm");
+        }
+    }
+
+    private string ComputeSHA256(string input)
+    {
+        using var sha256 = SHA256.Create();
+        var bytes = Encoding.UTF8.GetBytes(input);
+        var hash = sha256.ComputeHash(bytes);
+        return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+    }
+}

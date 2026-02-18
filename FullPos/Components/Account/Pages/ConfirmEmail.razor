@@ -1,0 +1,78 @@
+﻿@page "/Account/ConfirmEmail"
+
+@using System.Text
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.WebUtilities
+@using FullPos.Data
+
+@inject UserManager<ApplicationUser> UserManager
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>تأكيد البريد الإلكتروني</PageTitle>
+
+<div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-green-100 to-indigo-200 text-center font-sans" dir="rtl">
+    <div class="bg-white shadow-lg rounded-xl p-10 max-w-lg">
+        <h1 class="text-3xl font-bold text-indigo-800 mb-6">تأكيد البريد الإلكتروني</h1>
+
+        @if (string.IsNullOrEmpty(statusMessage))
+        {
+            <p class="text-gray-600">جاري معالجة الطلب...</p>
+        }
+        else if (isSuccess)
+        {
+            <p class="text-green-600 text-lg font-semibold">@statusMessage</p>
+        }
+        else
+        {
+            <p class="text-red-600 text-lg font-semibold">@statusMessage</p>
+        }
+
+        <a href="/" class="mt-6 inline-block text-indigo-600 hover:underline">العودة إلى الصفحة الرئيسية</a>
+    </div>
+</div>
+
+@code {
+    private string? statusMessage;
+    private bool isSuccess;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? UserId { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Code { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(UserId) || string.IsNullOrEmpty(Code))
+        {
+            RedirectManager.RedirectTo("/");
+            return;
+        }
+
+        var user = await UserManager.FindByIdAsync(UserId);
+        if (user == null)
+        {
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            statusMessage = $"حدث خطأ: لا يمكن تحميل المستخدم بالمعرف {UserId}";
+            isSuccess = false;
+            return;
+        }
+
+        var decodedCode = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(Code));
+        var result = await UserManager.ConfirmEmailAsync(user, decodedCode);
+
+        if (result.Succeeded)
+        {
+            statusMessage = "شكرًا! تم تأكيد بريدك الإلكتروني بنجاح.";
+            isSuccess = true;
+        }
+        else
+        {
+            statusMessage = "حدث خطأ أثناء تأكيد البريد. قد يكون الرابط منتهي الصلاحية أو غير صالح.";
+            isSuccess = false;
+        }
+    }
+}

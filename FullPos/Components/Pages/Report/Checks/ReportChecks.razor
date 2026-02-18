@@ -1,0 +1,139 @@
+﻿@page "/unpaid-checks"
+@using FullPos.Services.Export
+@using System.Security.Claims
+@inject CheckService CheckService
+@inject ExportServiceChecks ExportServiceChecks
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthProvider
+@inject RoleService RoleService
+@rendermode InteractiveServer
+
+<h3 class="text-center text-primary mb-4">
+    <i class="bi bi-receipt me-2"></i>تقرير الشيكات غير المدفوعة
+</h3>
+
+@if (!CanView)
+{
+    <div class="alert alert-danger text-center">🚫 لا تملك صلاحية عرض الشيكات غير المدفوعة</div>
+}
+else
+{
+    <div class="mb-3 text-end">
+        @if (CanExport)
+        {
+            <button class="btn btn-outline-success" @onclick="ExportToExcel">
+                <i class="bi bi-file-earmark-excel me-1"></i> تصدير إلى Excel
+            </button>
+        }
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center my-5">
+            <div class="spinner-border text-primary" role="status"></div>
+        </div>
+    }
+    else if (checks.Count == 0)
+    {
+        <div class="alert alert-warning text-center">لا توجد شيكات غير مدفوعة.</div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-bordered table-hover text-center align-middle">
+                <thead class="table-dark">
+                    <tr>
+                        <th>رقم الشيك</th>
+                        <th>تاريخ الاستحقاق</th>
+                        <th>المبلغ</th>
+                        <th>اسم العميل</th>
+                        <th>رقم الفاتورة</th>
+                        <th>تاريخ الفاتورة</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in checks)
+                    {
+                        <tr>
+                            <td>@c.ChequeNumber</td>
+                            <td>@(c.ChequeDueDate?.ToString("yyyy/MM/dd") ?? "-")</td>
+                            <td>@c.Amount.ToString("N2")</td>
+                            <td>@(c.Invoice?.Customer?.Name ?? "-")</td>
+                            <td>@c.InvoiceId</td>
+                            <td>@(c.Invoice?.InvoiceDate.ToString("yyyy/MM/dd") ?? "-")</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr class="fw-bold table-secondary">
+                        <td colspan="2">الإجمالي</td>
+                        <td>@checks.Sum(c => c.Amount).ToString("N2")</td>
+                        <td colspan="3"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private List<Payment> checks = new();
+    private bool isLoading = true;
+
+    private bool CanView = false;
+    private bool CanExport = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        var roles = user.Claims
+                        .Where(c => c.Type == ClaimTypes.Role)
+                        .Select(c => c.Value)
+                        .ToList();
+
+        var allPermissions = new List<string>();
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.unpaidchecks.View");
+        CanExport = permissions.Contains("Permissions.unpaidchecks.Export");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        var allChecks = await CheckService.GetChecksAsync();
+        checks = allChecks.Where(c => !c.IsPaid).ToList();
+        isLoading = false;
+    }
+
+    private async Task ExportToExcel()
+    {
+        if (!CanExport) return;
+
+        var fileBytes = ExportServiceChecks.ExportUnpaidChecksToExcel(checks, "admin@system.com");
+        var fileName = $"UnpaidChecks_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+
+        await JSRuntime.InvokeVoidAsync("saveAsFile", fileName, Convert.ToBase64String(fileBytes));
+    }
+}
+<script>
+    window.saveAsFile = function (filename, base64) {
+        var link = document.createElement('a');
+        link.download = filename;
+        link.href = "data:application/octet-stream;base64," + base64;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+</script>

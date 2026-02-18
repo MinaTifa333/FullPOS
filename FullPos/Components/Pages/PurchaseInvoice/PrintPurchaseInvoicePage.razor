@@ -1,0 +1,230 @@
+﻿@page "/purchase-invoices/print/{PurchaseInvoiceId:int}"
+@using FullPos.Models
+@using FullPos.Services
+@using FullPos.Data
+@using Microsoft.EntityFrameworkCore
+@inject PurchaseInvoiceService PurchaseInvoiceService
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IShopInfoService ShopInfoService
+@rendermode InteractiveServer
+
+@code {
+    [Parameter]
+    public int PurchaseInvoiceId { get; set; }
+
+    private PurchaseInvoice? purchaseInvoice;
+    private List<Payment> payments = new();
+    private ShopInfo shopInfo = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        purchaseInvoice = await PurchaseInvoiceService.GetByIdAsync(PurchaseInvoiceId);
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+
+        if (purchaseInvoice == null)
+        {
+            Navigation.NavigateTo("/purchase-invoices");
+            return;
+        }
+
+        // تحميل الدفعات يدويًا باستخدام PurchaseInvoiceId
+        await using var context = DbFactory.CreateDbContext();
+        payments = await context.Payments
+            .Where(p => p.PurchaseInvoiceId == PurchaseInvoiceId)
+            .ToListAsync();
+    }
+
+    private async Task PrintInvoice()
+    {
+        await JS.InvokeVoidAsync("confirmAndPrint");
+    }
+
+    private async Task ResetPrintWarning()
+    {
+        await JS.InvokeVoidAsync("localStorage.removeItem", "printWarningSeen");
+    }
+}
+
+@if (purchaseInvoice == null)
+{
+    <p class="text-center mt-5">جارٍ تحميل فاتورة الشراء...</p>
+}
+else
+{
+    <div class="invoice-container container my-5 p-4" dir="rtl" style="max-width: 900px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; border:1px solid #ddd; border-radius:8px; background-color:#fff;">
+        <!-- رأس الفاتورة -->
+        <div class="d-flex justify-content-between align-items-center mb-4" style="border-bottom:2px solid #28a745; padding-bottom:10px;">
+            <div>
+                <h2 class="text-success fw-bold">📥 فاتورة شراء</h2>
+                <p style="margin:0;">رقم الفاتورة: <strong>@purchaseInvoice.PurchaseInvoiceId</strong></p>
+                <p style="margin:0;">📅 التاريخ: <strong>@purchaseInvoice.InvoiceDate.ToString("yyyy/MM/dd HH:mm")</strong></p>
+                <p style="margin:0;">فرع: <strong>@(purchaseInvoice.Outlet?.Name ?? "غير محدد")</strong></p>
+                <p style="margin:0;">العنوان: <strong>@(purchaseInvoice.Outlet?.Address ?? "")</strong></p>
+            </div>
+            <div class="text-end">
+                @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                {
+                    <img src="@shopInfo.LogoPath" alt="شعار المنشأة " style="height:70px; max-width:200px; object-fit:contain;" />
+                }
+                else
+                {
+                    <div style="height:70px; display:flex; align-items:center; justify-content:center; background:#f0f0f0; border:2px dashed #ccc; border-radius:8px; margin-bottom:10px;"></div>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Name))
+                {
+                    <p style="margin:5px 0; font-weight:bold; font-size:1.1rem;">@shopInfo.Name</p>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Email))
+                {
+                    <p style="margin:5px 0; font-size:0.9rem;">📧 @shopInfo.Email</p>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Phone))
+                {
+                    <p style="margin:5px 0; font-size:0.9rem;">📞 @shopInfo.Phone</p>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Address))
+                {
+                    <p style="margin:5px 0; font-size:0.9rem;">📍 @shopInfo.Address</p>
+                }
+            </div>
+        </div>
+
+        <!-- بيانات المورد وطريقة الدفع -->
+        <div class="row mb-4 align-items-center" style="background:#f8f9fa; padding:15px 20px; border-radius:8px; border:1px solid #e0e0e0;" dir="rtl">
+            <div class="col-md-8 col-12">
+                <h6 class="fw-bold mb-2 text-success">👤 بيانات المورد</h6>
+                <div class="d-flex flex-column gap-1 small">
+                    <div><strong>الاسم:</strong> <span>@(purchaseInvoice.Supplier?.Name ?? "مورد عام / نقدي")</span></div>
+                    <div>
+                        <strong>طريقة الدفع:</strong>
+                        <span class="badge @(purchaseInvoice.IsCredit ? "bg-danger" : "bg-success")">
+                            @(purchaseInvoice.IsCredit ? "آجل" : "مدفوع")
+                        </span>
+                    </div>
+                    @if (purchaseInvoice.IsCredit && purchaseInvoice.DueDate.HasValue)
+                    {
+                        <div><strong>تاريخ الاستحقاق:</strong> <span>@purchaseInvoice.DueDate.Value.ToString("yyyy/MM/dd")</span></div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- جدول المنتجات -->
+        <table class="table table-bordered table-striped mt-3">
+            <thead class="table-success text-white">
+                <tr>
+                    <th>المنتج</th>
+                    <th style="width:80px;">الكمية</th>
+                    <th>سعر الشراء</th>
+                    <th>الإجمالي</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in purchaseInvoice.PurchaseInvoiceItems)
+                {
+                    <tr>
+                        <td>@(item.Product?.Name ?? "منتج غير معروف")</td>
+                        <td class="text-center">@item.Quantity</td>
+                        <td>@($"{item.UnitPrice:0.00} ج.م")</td>
+                        <td>@($"{item.Total:0.00} ج.م")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <!-- الملخص النهائي -->
+        <div class="row mt-4">
+            <div class="col-md-6">
+                <p><strong>الخصم:</strong> @(purchaseInvoice.DiscountAmount > 0 ? $"{purchaseInvoice.DiscountAmount:0.00} ج.م" : $"{purchaseInvoice.DiscountPercent}%")</p>
+                <p><strong>الضريبة:</strong> @purchaseInvoice.TaxPercent %</p>
+                <p><strong>الإجمالي قبل الخصم والضريبة:</strong> @($"{purchaseInvoice.TotalAmount:0.00} ج.م")</p>
+            </div>
+            <div class="col-md-6 text-end fw-bold">
+                <p><strong>الصافي الكلي:</strong> @($"{purchaseInvoice.NetAmount:0.00} ج.م")</p>
+                @{
+                    var paid = payments.Sum(p => p.Amount);
+                    var remaining = purchaseInvoice.NetAmount - paid;
+                }
+                <p><strong>المدفوع:</strong> @($"{paid:0.00} ج.م")</p>
+                <p style="color: @(remaining > 0 ? "red" : "green");">
+                    <strong>المتبقي:</strong> @($"{remaining:0.00} ج.م")
+                </p>
+            </div>
+        </div>
+
+        <div class="footer-note text-center mt-4" style="font-size: 0.9rem; color: #777;">
+            شكراً لتعاملكم معنا ♥ | للاستفسار: @(shopInfo.Phone ?? "")
+        </div>
+
+        <!-- أزرار التحكم -->
+        <div class="text-center mt-4 d-print-none">
+            <button class="btn btn-success btn-lg mx-2" @onclick="PrintInvoice">🖨️ طباعة الفاتورة</button>
+            <button class="btn btn-outline-secondary btn-lg mx-2" @onclick="@(() => Navigation.NavigateTo("/purchase-invoices"))">
+                ⬅ عودة إلى فواتير الشراء
+            </button>
+            <button class="btn btn-warning btn-lg mx-2 mt-2" @onclick="ResetPrintWarning">
+                🔄 إعادة تنبيه الطباعة
+            </button>
+        </div>
+    </div>
+}
+
+<style media="print">
+    .d-print-none {
+        display: none !important;
+    }
+
+    .invoice-container {
+        max-width: 900px;
+        margin: auto;
+        border: none;
+        box-shadow: none;
+        background: white;
+    }
+
+    table.table-bordered {
+        border: 1px solid #ddd;
+    }
+
+    .invoice-container .row.mt-4 {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+    }
+
+        .invoice-container .row.mt-4 > .col-md-6 {
+            width: 50% !important;
+            max-width: 50% !important;
+            flex: 0 0 50% !important;
+        }
+
+    .invoice-container .text-end {
+        text-align: end !important;
+    }
+
+    table.table-bordered th, table.table-bordered td {
+        border: 1px solid #ddd;
+    }
+
+    body {
+        background: none;
+    }
+</style>
+
+<script>
+    function confirmAndPrint() {
+        const alreadySeen = localStorage.getItem("printWarningSeen");
+        if (!alreadySeen) {
+            const message = "⚠️ للتأكد من طباعة الألوان والخلفيات:\n\n" +
+                            "- من فضلك فعّل خيار \"طباعة خلفيات الصفحة\" أو \"Background graphics\" في إعدادات الطابعة قبل الطباعة.\n\n" +
+                            "هل ترغب بمتابعة الطباعة الآن؟";
+            if (confirm(message)) {
+                localStorage.setItem("printWarningSeen", "true");
+                window.print();
+            }
+        } else {
+            window.print();
+        }
+    }
+</script>

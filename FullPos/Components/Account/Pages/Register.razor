@@ -1,0 +1,410 @@
+﻿@page "/Account/Register"
+@using System.ComponentModel.DataAnnotations
+@using FullPos.Components.Account
+@using FullPos.Services
+@using Microsoft.AspNetCore.Identity
+@using FullPos.Data
+@using Microsoft.AspNetCore.WebUtilities
+@using System.Text
+@using System.Text.Encodings.Web
+@using Microsoft.EntityFrameworkCore
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject IUserStore<ApplicationUser> UserStore
+@inject IEmailSender<ApplicationUser> EmailSender
+@inject ILoggerFactory LoggerFactory
+@inject NavigationManager NavigationManager
+@inject IdentityRedirectManager RedirectManager
+@inject RoleManager<IdentityRole> RoleManager
+@inject IDbContextFactory<ApplicationDbContext> ContextFactory
+@inject IShopInfoService ShopInfoService
+<PageTitle>إنشاء حساب جديد</PageTitle>
+
+<!-- خلفية بيضاء ناعمة مع gradient خفيف - نفس صفحة تسجيل الدخول -->
+<div class="full-screen-bg"></div>
+
+<div class="container d-flex justify-content-center align-items-center min-vh-100 py-4">
+    <div class="login-card shadow rounded-4 overflow-hidden bg-white w-100">
+        <div class="card-body p-4 p-sm-5 p-md-6">
+            <!-- اللوجو والعنوان - نفس شكل صفحة الدخول تماماً -->
+            <div class="text-center mb-5">
+                <div class="d-inline-block position-relative">
+                    @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                    {
+                        <img src="@shopInfo.LogoPath" alt="شعار المنشأة" class="logo-img mb-4" />
+                    }
+                    else
+                    {
+                        <img src="images/logo/salesboxlogo.png" alt="Logo" class="logo-img mb-4" />
+                    }
+                </div>
+                <h2 class="fw-bold text-dark mt-3">إنشاء حساب جديد</h2>
+                <p class="text-muted">انضم إلينا اليوم</p>
+            </div>
+
+            <!-- رسالة الخطأ -->
+            @if (!string.IsNullOrEmpty(registerMessage))
+            {
+                <div class="alert alert-danger text-center mb-4">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@registerMessage
+                </div>
+            }
+
+            <!-- مؤشر التحميل -->
+            @if (isLoadingRegister)
+            {
+                <div class="text-center mb-4">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">جاري إنشاء الحساب...</span>
+                    </div>
+                    <p class="mt-2 text-muted">جاري إنشاء الحساب...</p>
+                </div>
+            }
+
+            <!-- نموذج التسجيل -->
+            @if (RegisterInput != null)
+            {
+                <EditForm Model="@RegisterInput" OnValidSubmit="RegisterUser" FormName="register">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="text-danger mb-4" />
+
+                    <div class="mb-4 position-relative">
+                        <i class="bi bi-person position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                        <InputText @bind-Value="RegisterInput.UserName"
+                                   class="form-control form-control-lg ps-5"
+                                   placeholder="اسم المستخدم"
+                                   autocomplete="username" />
+                    </div>
+
+                    <div class="mb-4 position-relative">
+                        <i class="bi bi-envelope position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                        <InputText @bind-Value="RegisterInput.Email"
+                                   class="form-control form-control-lg ps-5"
+                                   placeholder="البريد الإلكتروني"
+                                   autocomplete="email" />
+                    </div>
+
+                    <div class="mb-4 position-relative">
+                        <i class="bi bi-telephone position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                        <InputText @bind-Value="RegisterInput.Phone"
+                                   class="form-control form-control-lg ps-5"
+                                   placeholder="رقم الهاتف "
+                                   autocomplete="tel" />
+                    </div>
+
+                    <div class="mb-4 position-relative">
+                        <i class="bi bi-geo-alt position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                        <InputText @bind-Value="RegisterInput.Address"
+                                   class="form-control form-control-lg ps-5"
+                                   placeholder="العنوان"
+                                   autocomplete="street-address" />
+                    </div>
+
+                    <div class="mb-4 position-relative">
+                        <i class="bi bi-lock position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                        <InputText type="password" @bind-Value="RegisterInput.Password"
+                                   class="form-control form-control-lg ps-5 pe-5"
+                                   placeholder="كلمة المرور"
+                                   autocomplete="new-password" />
+                    </div>
+
+                    <div class="mb-5 position-relative">
+                        <i class="bi bi-lock position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                        <InputText type="password" @bind-Value="RegisterInput.ConfirmPassword"
+                                   class="form-control form-control-lg ps-5 pe-5"
+                                   placeholder="تأكيد كلمة المرور"
+                                   autocomplete="new-password" />
+                    </div>
+
+                    <button type="submit" disabled="@isLoadingRegister"
+                            class="btn btn-primary btn-lg w-100 rounded-pill fw-bold mb-4">
+                        @(isLoadingRegister ? "جاري إنشاء الحساب..." : "إنشاء الحساب")
+                    </button>
+
+                    <div class="text-center">
+                        <p class="text-muted mb-0">لديك حساب بالفعل؟</p>
+                        <a href="/Account/Login?returnUrl=@(ReturnUrl ?? "")"
+                           class="text-primary fw-bold text-decoration-none">تسجيل الدخول</a>
+                    </div>
+                </EditForm>
+            }
+
+            <!-- رسالة debug (للتطوير فقط) -->
+            @if (!string.IsNullOrEmpty(debugMessage))
+            {
+                <div class="mt-4 p-3 bg-light rounded-3 text-center small text-muted">
+                    <i class="bi bi-info-circle me-1"></i>@debugMessage
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<style>
+    .full-screen-bg {
+        position: fixed;
+        inset: 0;
+        background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%);
+        z-index: -1;
+    }
+
+    .login-card {
+        max-width: 420px;
+        border: none;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        background: white;
+    }
+
+    .logo-img {
+        width: 100px;
+        height: 100px;
+        object-fit: contain;
+        border-radius: 50%;
+        border: 2px solid #e9ecef;
+        padding: 10px;
+    }
+
+    .form-control-lg {
+        border: 1px solid #ced4da;
+        border-radius: 0.75rem;
+        padding: 0.75rem 1rem 0.75rem 2.5rem;
+        transition: all 0.3s ease;
+    }
+
+        .form-control-lg:focus {
+            border-color: #0d6efd;
+            box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.15);
+        }
+
+    .btn-primary {
+        background-color: #0d6efd;
+        border: none;
+        transition: all 0.3s ease;
+    }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0b5ed7;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(13, 110, 253, 0.2);
+        }
+
+    /* تحسينات الاستجابة - نفس صفحة الدخول */
+    @@media (max-width: 576px) {
+        .login-card {
+            max-width: 100%;
+            margin: 0 1rem;
+            border-radius: 1rem;
+        }
+
+        .logo-img {
+            width: 80px;
+            height: 80px;
+        }
+
+        .card-body {
+            padding: 2rem !important;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+        }
+
+        .form-control-lg {
+            font-size: 1rem;
+            padding: 0.65rem 1rem 0.65rem 2.5rem;
+        }
+
+        .btn-lg {
+            font-size: 1rem;
+            padding: 0.75rem;
+        }
+    }
+
+    @@media (max-width: 400px) {
+        .login-card {
+            margin: 0 0.5rem;
+        }
+    }
+</style>
+
+@code {
+    // الكود الأساسي لم يتم تعديله إطلاقاً
+    private string? registerMessage;
+    private bool isLoadingRegister = false;
+    private string? debugMessage;
+    private ILogger logger = default!;
+    private ShopInfo shopInfo = new();
+    private bool registrationSuccess = false;
+
+    [SupplyParameterFromForm]
+    private RegisterInputModel RegisterInput { get; set; } = new();
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        logger = LoggerFactory.CreateLogger("Register");
+        RegisterInput ??= new RegisterInputModel();
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+    }
+
+    public async Task RegisterUser()
+    {
+        if (RegisterInput == null)
+        {
+            registerMessage = "خطأ: نموذج التسجيل غير متوفر.";
+            debugMessage = "خطأ في التسجيل: RegisterInput فارغ";
+            StateHasChanged();
+            return;
+        }
+        isLoadingRegister = true;
+        registerMessage = null;
+        debugMessage = null;
+        registrationSuccess = false;
+        StateHasChanged();
+        try
+        {
+            var existingUserByName = await UserManager.FindByNameAsync(RegisterInput.UserName);
+            if (existingUserByName != null)
+            {
+                registerMessage = "اسم المستخدم مستخدم من قبل.";
+                return;
+            }
+            var existingUserByEmail = await UserManager.FindByEmailAsync(RegisterInput.Email);
+            if (existingUserByEmail != null)
+            {
+                registerMessage = "البريد الإلكتروني مستخدم من قبل.";
+                return;
+            }
+
+            var user = CreateUser();
+            await UserStore.SetUserNameAsync(user, RegisterInput.UserName, CancellationToken.None);
+            var emailStore = GetEmailStore();
+            await emailStore.SetEmailAsync(user, RegisterInput.Email, CancellationToken.None);
+
+            var result = await UserManager.CreateAsync(user, RegisterInput.Password);
+            if (!result.Succeeded)
+            {
+                registerMessage = $"خطأ: {string.Join("، ", result.Errors.Select(e => e.Description))}";
+                return;
+            }
+
+            user.PhoneNumber = RegisterInput.Phone;
+            user.Adress = RegisterInput.Address;
+            var updateResult = await UserManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                registerMessage = "فشل حفظ بيانات الهاتف أو العنوان: " + string.Join(", ", updateResult.Errors.Select(e => e.Description));
+                return;
+            }
+
+            if (await RoleManager.RoleExistsAsync("Customer"))
+            {
+                await UserManager.AddToRoleAsync(user, "Customer");
+            }
+
+            using var context = ContextFactory.CreateDbContext();
+            var customer = new Customer
+            {
+                Name = RegisterInput.UserName,
+                Email = RegisterInput.Email,
+                Phone = RegisterInput.Phone ?? "",
+                Address = RegisterInput.Address ?? ""
+            };
+            context.Customers.Add(customer);
+            await context.SaveChangesAsync();
+
+            logger.LogInformation("تم إنشاء حساب جديد وإضافة سجل عميل بنجاح لـ {UserName}", RegisterInput.UserName);
+
+            await SignInManager.SignInAsync(user, isPersistent: false);
+
+            try
+            {
+                var userId = await UserManager.GetUserIdAsync(user);
+                var code = await UserManager.GenerateEmailConfirmationTokenAsync(user);
+                code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
+                var callbackUrl = NavigationManager.GetUriWithQueryParameters(
+                    NavigationManager.ToAbsoluteUri("Account/ConfirmEmail").AbsoluteUri,
+                    new Dictionary<string, object?> { ["userId"] = userId, ["code"] = code, ["returnUrl"] = ReturnUrl });
+
+                await EmailSender.SendConfirmationLinkAsync(user, RegisterInput.Email, HtmlEncoder.Default.Encode(callbackUrl));
+            }
+            catch (Exception emailEx)
+            {
+                logger.LogWarning(emailEx, "فشل إرسال بريد تأكيد الحساب لـ {Email}", RegisterInput.Email);
+                debugMessage = "تم إنشاء الحساب بنجاح، لكن فشل إرسال بريد التأكيد.";
+            }
+
+            registrationSuccess = true;
+        }
+        catch (Exception ex)
+        {
+            registerMessage = "حدث خطأ أثناء إنشاء الحساب. يرجى المحاولة مرة أخرى.";
+            debugMessage = $"خطأ حرج: {ex.GetType().Name} - {ex.Message}";
+            logger.LogError(ex, "فشل إنشاء حساب مستخدم جديد");
+        }
+        finally
+        {
+            isLoadingRegister = false;
+            StateHasChanged();
+        }
+
+        if (registrationSuccess)
+        {
+            RedirectManager.RedirectTo(ReturnUrl ?? "/");
+        }
+    }
+
+    private ApplicationUser CreateUser()
+    {
+        try
+        {
+            return Activator.CreateInstance<ApplicationUser>()!;
+        }
+        catch
+        {
+            throw new InvalidOperationException($"لا يمكن إنشاء مثيل من '{nameof(ApplicationUser)}'.");
+        }
+    }
+
+    private IUserEmailStore<ApplicationUser> GetEmailStore()
+    {
+        if (!UserManager.SupportsUserEmail)
+        {
+            throw new NotSupportedException("واجهة المستخدم الافتراضية تتطلب مخزن مستخدم يدعم البريد الإلكتروني.");
+        }
+        return (IUserEmailStore<ApplicationUser>)UserStore;
+    }
+
+    private sealed class RegisterInputModel
+    {
+        [Required(ErrorMessage = "اسم المستخدم مطلوب.")]
+        [StringLength(30, ErrorMessage = "يجب ألا يزيد اسم المستخدم عن 30 حرفًا.")]
+        [Display(Name = "اسم المستخدم")]
+        public string UserName { get; set; } = "";
+
+        [Required(ErrorMessage = "البريد الإلكتروني مطلوب.")]
+        [EmailAddress(ErrorMessage = "البريد الإلكتروني غير صالح.")]
+        [Display(Name = "البريد الإلكتروني")]
+        public string Email { get; set; } = "";
+
+        [Phone(ErrorMessage = "رقم الهاتف غير صالح.")]
+        [Display(Name = "رقم الهاتف")]
+        public string? Phone { get; set; }
+
+        [Display(Name = "العنوان")]
+        public string? Address { get; set; }
+
+        [Required(ErrorMessage = "كلمة المرور مطلوبة.")]
+        [StringLength(100, MinimumLength = 6, ErrorMessage = "يجب أن تكون كلمة المرور بين {2} و {1} حرفًا.")]
+        [DataType(DataType.Password)]
+        [Display(Name = "كلمة المرور")]
+        public string Password { get; set; } = "";
+
+        [DataType(DataType.Password)]
+        [Compare("Password", ErrorMessage = "كلمة المرور وتأكيدها غير متطابقتين.")]
+        [Display(Name = "تأكيد كلمة المرور")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

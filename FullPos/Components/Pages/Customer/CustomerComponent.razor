@@ -1,0 +1,205 @@
+﻿@page "/Customer"
+@using FullPos.Services
+@using FullPos.Shared
+@using FullPos.Shared.Alert
+@using FullPos.Models
+@using FullPos.Data
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject CustomerService customerService
+@inject DarkModeService DarkModeService
+@inject IDbContextFactory<ApplicationDbContext> ContextFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject RoleService RoleService
+@inject NavigationManager NavigationManager
+@implements IDisposable
+@rendermode InteractiveServer
+
+<div class="main-wrapper @(DarkModeService.IsDarkMode ? "dark-mode bg-dark text-white" : "bg-light text-dark")">
+    <div class="container mt-4" dir="rtl">
+        @if (!CanView)
+        {
+            <div class="alert alert-danger text-center">🚫 لا تملك صلاحية عرض العملاء</div>
+        }
+        else
+        {
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-people-fill text-primary" style="font-size: 1.8rem;"></i>
+                    <h3 class="fs-2 fw-bold mb-0 @(DarkModeService.IsDarkMode ? "text-white" : "text-black")">إدارة العملاء</h3>
+                    <span class="badge bg-secondary fs-6 ms-2">@customers?.Count عميل</span>
+                </div>
+                @if (CanAdd)
+                {
+                    <RadzenButton Click="@AddCustomer" Text="إضافة عميل" Icon="add_circle" ButtonStyle="ButtonStyle.Primary" />
+                }
+            </div>
+
+            <div class="row">
+                @foreach (var customer in customers)
+                {
+                    <div class="col-md-6 col-lg-4 mb-4">
+                        <div class="card border-1 shadow-sm rounded-4 h-100">
+                            <div class="card-body">
+                                <h5 class="card-title fs-4 fw-bold @(DarkModeService.IsDarkMode ? "text-white" : "text-dark")">
+                                    <i class="bi bi-person-circle text-secondary me-1"></i> @customer.Name
+                                </h5>
+                                <p class="mb-1 @(DarkModeService.IsDarkMode ? "text-light" : "text-muted")"><i class="bi bi-telephone-fill text-success"></i> @customer.Phone</p>
+                                <p class="mb-1 @(DarkModeService.IsDarkMode ? "text-light" : "text-muted")"><i class="bi bi-envelope-fill text-primary"></i> @customer.Email</p>
+                                <p class="mb-3 @(DarkModeService.IsDarkMode ? "text-light" : "text-muted")"><i class="bi bi-geo-alt-fill text-danger"></i> @customer.Address</p>
+
+                                <div class="d-flex justify-content-end gap-2">
+                                    @if (CanEdit)
+                                    {
+                                        <button class="btn btn-outline-success btn-sm" @onclick="() => EditCustomer(customer)">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                    }
+                                    @if (CanDelete)
+                                    {
+                                        <button class="btn btn-outline-danger btn-sm" @onclick="() => DeleteCustomer(customer.CustomerId)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    List<Customer> customers = new();
+    bool CanView = false;
+    bool CanAdd = false;
+    bool CanEdit = false;
+    bool CanDelete = false;
+
+    protected override void OnInitialized()
+    {
+        DarkModeService.OnChange += StateHasChanged;
+    }
+
+    public void Dispose()
+    {
+        DarkModeService.OnChange -= StateHasChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await DarkModeService.InitializeAsync();
+            StateHasChanged();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (!user.Identity?.IsAuthenticated ?? true)
+        {
+            NavigationManager.NavigateTo("/Account/Login");
+            return;
+        }
+
+        // جلب Roles للمستخدم
+        var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
+        var allPermissions = new List<string>();
+
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.customers.View");
+        CanAdd = permissions.Contains("Permissions.customers.Add");
+        CanEdit = permissions.Contains("Permissions.customers.Edit");
+        CanDelete = permissions.Contains("Permissions.customers.Delete");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        customers = await customerService.GetAllCustomersAsync();
+    }
+
+
+
+    async Task AddCustomer()
+    {
+        var result = await DialogService.OpenAsync<CustomerForm>("إضافة عميل",
+            new Dictionary<string, object> { ["Model"] = new Customer() });
+
+        if (result is Customer newCustomer)
+        {
+            await customerService.AddCustomerAsync(newCustomer);
+            customers = await customerService.GetAllCustomersAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "تمت الإضافة بنجاح");
+        }
+    }
+
+    async Task EditCustomer(Customer customer)
+    {
+        var clone = new Customer
+            {
+                CustomerId = customer.CustomerId,
+                Name = customer.Name,
+                Phone = customer.Phone,
+                Email = customer.Email,
+                Address = customer.Address
+            };
+
+        var result = await DialogService.OpenAsync<CustomerForm>("تعديل عميل",
+            new Dictionary<string, object> { ["Model"] = clone });
+
+        if (result is Customer updated)
+        {
+            await customerService.UpdateCustomerAsync(updated);
+            customers = await customerService.GetAllCustomersAsync();
+            NotificationService.Notify(NotificationSeverity.Success, "تم التعديل بنجاح");
+        }
+    }
+
+    async Task DeleteCustomer(int id)
+    {
+        bool? confirmed = await DialogService.Confirm("هل أنت متأكد من حذف العميل؟", "تأكيد الحذف");
+        if (confirmed == true)
+        {
+            try
+            {
+                await customerService.DeleteCustomerAsync(id);
+                customers = await customerService.GetAllCustomersAsync();
+                NotificationService.Notify(NotificationSeverity.Info, "تم الحذف بنجاح");
+            }
+            catch (InvalidOperationException ex)
+            {
+                await DialogService.OpenAsync<CustomAlert>(
+                    title: "خطأ",
+                    parameters: new Dictionary<string, object> { ["Message"] = ex.Message },
+                    options: new DialogOptions { Width = "400px", ShowClose = false });
+            }
+            catch (Exception)
+            {
+                await DialogService.OpenAsync<CustomAlert>(
+                    title: "خطأ غير متوقع",
+                    parameters: new Dictionary<string, object> { ["Message"] = "حدث خطأ غير متوقع أثناء الحذف." },
+                    options: new DialogOptions { Width = "400px", ShowClose = false });
+            }
+        }
+    }
+}

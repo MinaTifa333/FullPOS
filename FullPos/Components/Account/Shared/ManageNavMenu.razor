@@ -1,0 +1,83 @@
+﻿@using Microsoft.AspNetCore.Identity
+@using FullPos.Data
+
+@inject SignInManager<ApplicationUser> SignInManager
+
+<ul class="flex flex-col space-y-3 text-right bg-white p-4 rounded-lg shadow-md">
+    <li>
+        <NavLink href="Account/Manage" Match="NavLinkMatch.All" title="الملف الشخصي"
+                 class="group flex justify-center p-4 rounded-lg text-gray-700 hover:bg-indigo-600 hover:text-white transition-all duration-300"
+                 activeClass="bg-indigo-600 text-white shadow-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M5.121 17.804A11.955 11.955 0 0112 15c2.21 0 4.27.678 6.002 1.804M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+        </NavLink>
+    </li>
+    <li>
+        <NavLink href="Account/Manage/Email" title="البريد الإلكتروني"
+                 class="group flex justify-center p-4 rounded-lg text-gray-700 hover:bg-indigo-600 hover:text-white transition-all duration-300"
+                 activeClass="bg-indigo-600 text-white shadow-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M16 12v1a3 3 0 01-6 0v-1m-4 0a1 1 0 011-1h2m5 0h2a1 1 0 011 1v3a2 2 0 01-2 2h-6a2 2 0 01-2-2v-3z" />
+            </svg>
+        </NavLink>
+    </li>
+    <li>
+        <NavLink href="Account/Manage/ChangePassword" title="كلمة المرور"
+                 class="group flex justify-center p-4 rounded-lg text-gray-700 hover:bg-indigo-600 hover:text-white transition-all duration-300"
+                 activeClass="bg-indigo-600 text-white shadow-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M12 11c1.657 0 3 .895 3 2v2a3 3 0 11-6 0v-2c0-1.105 1.343-2 3-2z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M6 11V9a6 6 0 1112 0v2" />
+            </svg>
+        </NavLink>
+    </li>
+    @if (hasExternalLogins)
+    {
+        <li>
+            <NavLink href="Account/Manage/ExternalLogins" title="تسجيل الدخول الخارجي"
+                     class="group flex justify-center p-4 rounded-lg text-gray-700 hover:bg-indigo-600 hover:text-white transition-all duration-300"
+                     activeClass="bg-indigo-600 text-white shadow-lg">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                          d="M4 10h16M4 14h16M10 6h4a2 2 0 012 2v8a2 2 0 01-2 2h-4" />
+                </svg>
+            </NavLink>
+        </li>
+    }
+    <li>
+        <NavLink href="Account/Manage/TwoFactorAuthentication" title="المصادقة الثنائية"
+                 class="group flex justify-center p-4 rounded-lg text-gray-700 hover:bg-indigo-600 hover:text-white transition-all duration-300"
+                 activeClass="bg-indigo-600 text-white shadow-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M12 11c1.657 0 3 .895 3 2v2a3 3 0 11-6 0v-2c0-1.105 1.343-2 3-2z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M6 11V9a6 6 0 1112 0v2" />
+            </svg>
+        </NavLink>
+    </li>
+    <li>
+        <NavLink href="Account/Manage/PersonalData" title="البيانات الشخصية"
+                 class="group flex justify-center p-4 rounded-lg text-gray-700 hover:bg-indigo-600 hover:text-white transition-all duration-300"
+                 activeClass="bg-indigo-600 text-white shadow-lg">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                      d="M15 12H9m6 4H9m6-8H9m6 12H9m6-16H9" />
+            </svg>
+        </NavLink>
+    </li>
+</ul>
+
+@code {
+    private bool hasExternalLogins;
+
+    protected override async Task OnInitializedAsync()
+    {
+        hasExternalLogins = (await SignInManager.GetExternalAuthenticationSchemesAsync()).Any();
+    }
+}

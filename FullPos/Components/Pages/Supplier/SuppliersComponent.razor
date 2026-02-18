@@ -1,0 +1,186 @@
+﻿@page "/suppliers"
+@using FullPos.Models
+@using FullPos.Services
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject SupplierService SupplierService
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject AuthenticationStateProvider AuthProvider
+@inject RoleService RoleService
+@inject NavigationManager NavigationManager
+@rendermode InteractiveServer
+
+<RadzenCard class="rz-background-color-base-100" Style="width: 100%; max-width: 100%; margin: 0 auto;">
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center mb-3 gap-3">
+        <h3 class="m-0">قائمة الموردين</h3>
+        @if (CanAdd)
+        {
+            <RadzenButton Text="إضافة مورد جديد" Icon="add_circle"
+                          ButtonStyle="ButtonStyle.Primary" Click="@AddSupplier" />
+        }
+    </div>
+
+    <RadzenDataGrid Data="@suppliers" TItem="Supplier"
+                    AllowFiltering="true" AllowPaging="true" PageSize="10"
+                    AllowSorting="true" AllowColumnResize="true"
+                    Density="Density.Compact"
+                    Style="width: 100%; height: calc(100vh - 200px);">
+        <Columns>
+            <RadzenDataGridColumn TItem="Supplier" Property="Name" Title="الشركة" Width="150px" />
+            <RadzenDataGridColumn TItem="Supplier" Property="CompanyName" Title="المفوض" Width="120px" />
+            <RadzenDataGridColumn TItem="Supplier" Property="Phone" Title="الهاتف" Width="120px" />
+            <RadzenDataGridColumn TItem="Supplier" Property="Email" Title="البريد الإلكتروني" Width="180px" />
+            <RadzenDataGridColumn TItem="Supplier" Property="TaxNumber" Title="الرقم الضريبي" Width="130px" />
+            <RadzenDataGridColumn TItem="Supplier" Property="IsActive" Title="نشط" Width="80px">
+                <Template Context="data">
+                    @(data.IsActive ? "نعم" : "لا")
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="Supplier" Title="العمليات" Width="120px" Sortable="false" Filterable="false">
+                <Template Context="s">
+                    <div class="d-flex gap-1">
+                        @if (CanEdit)
+                        {
+                            <RadzenButton Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                          Click="@(args => EditSupplier(s))" />
+                        }
+                        @if (CanDelete)
+                        {
+                            <RadzenButton Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger"
+                                          Click="@(args => DeleteSupplier(s))" />
+                        }
+                    </div>
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+<style>
+    /* تحسين الـ responsive للـ DataGrid على الشاشات الصغيرة */
+    @@media (max-width: 768px) {
+        .rz-datatable-scrollable-header,
+        .rz-datatable-scrollable-body {
+            overflow-x: auto !important;
+        }
+
+        .rz-datatable-data td {
+            font-size: 0.9rem;
+        }
+
+        .rz-button {
+            font-size: 0.85rem;
+            padding: 0.4rem 0.6rem;
+        }
+    }
+
+    @@media (max-width: 480px) {
+        .rz-button {
+            width: 100%;
+            justify-content: center;
+        }
+    }
+
+    /* جعل الـ Dialogs responsive: عرض كامل على الموبايل مع هوامش، وحد أقصى على الشاشات الكبيرة */
+    .rz-dialog-content {
+        max-width: 600px !important;
+        width: calc(100% - 32px) !important; /* يشبه 90% مع هامش */
+        margin: 16px auto !important;
+    }
+</style>
+
+@code {
+    private List<Supplier> suppliers = new();
+    private bool CanView = false;
+    private bool CanAdd = false;
+    private bool CanEdit = false;
+    private bool CanDelete = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        var roles = user.Claims
+            .Where(c => c.Type == ClaimTypes.Role)
+            .Select(c => c.Value)
+            .ToList();
+
+        var allPermissions = new List<string>();
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.suppliers.View");
+        CanAdd = permissions.Contains("Permissions.suppliers.Add");
+        CanEdit = permissions.Contains("Permissions.suppliers.Edit");
+        CanDelete = permissions.Contains("Permissions.suppliers.Delete");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        await LoadSuppliers();
+    }
+
+    private async Task LoadSuppliers()
+    {
+        suppliers = await SupplierService.GetAllAsync();
+    }
+
+    private async Task AddSupplier()
+    {
+        if (!CanAdd) return;
+
+        var result = await DialogService.OpenAsync<AddSupplierDialog>(
+            "إضافة مورد جديد",
+            new Dictionary<string, object>(),
+            new DialogOptions() { Width = "600px" }
+        );
+
+        if (result == true)
+        {
+            await LoadSuppliers();
+            NotificationService.Notify(NotificationSeverity.Success, "تم الحفظ", "تمت إضافة المورد بنجاح");
+        }
+    }
+
+    private async Task EditSupplier(Supplier supplier)
+    {
+        if (!CanEdit) return;
+
+        var result = await DialogService.OpenAsync<EditSupplierDialog>(
+            "تعديل المورد",
+            new Dictionary<string, object> { { "SupplierId", supplier.Id } },
+            new DialogOptions() { Width = "600px" }
+        );
+
+        if (result == true)
+        {
+            await LoadSuppliers();
+            NotificationService.Notify(NotificationSeverity.Info, "تم التعديل", "تم تعديل بيانات المورد بنجاح");
+        }
+    }
+
+    private async Task DeleteSupplier(Supplier supplier)
+    {
+        if (!CanDelete) return;
+
+        bool? confirmed = await DialogService.Confirm("هل أنت متأكد من حذف هذا المورد؟", "تأكيد الحذف",
+            new ConfirmOptions() { OkButtonText = "نعم", CancelButtonText = "إلغاء" });
+
+        if (confirmed == true)
+        {
+            await SupplierService.DeleteAsync(supplier.Id);
+            await LoadSuppliers();
+            NotificationService.Notify(NotificationSeverity.Warning, "تم الحذف", "تم حذف المورد بنجاح");
+        }
+    }
+}

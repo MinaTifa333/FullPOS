@@ -1,0 +1,33 @@
+﻿.card-header {
+    font-size: 1rem;
+}
+
+.card-body {
+    font-size: 0.95rem;
+}
+
+.table-hover tbody tr:hover {
+    background-color: #f9f9f9;
+}
+
+.dashboard-card h6 {
+    font-size: 0.95rem;
+}
+
+.dashboard-card h3 {
+    font-size: 1.6rem;
+}
+
+.icon-circle {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-size: 1.2rem;
+}
+
+.card-title-section {
+    font-size: 1rem;
+}

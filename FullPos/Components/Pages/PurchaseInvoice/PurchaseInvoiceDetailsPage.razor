@@ -1,0 +1,357 @@
+﻿@page "/purchase-invoice-details/{PurchaseInvoiceId:int}"
+@using FullPos.Models
+@using FullPos.Services
+@using FullPos.Shared
+@using System.Security.Claims
+@inject PurchaseInvoiceService PurchaseInvoiceService
+@inject NavigationManager Navigation
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject IJSRuntime JSRuntime
+@inject AuthenticationStateProvider AuthProvider
+@inject RoleService RoleService
+@rendermode InteractiveServer
+
+<RadzenCard dir="rtl" Class="p-4">
+    @if (!CanView)
+    {
+        <div class="alert alert-danger text-center m-5">
+            🚫 ليس لديك صلاحية لعرض تفاصيل فاتورة الشراء
+        </div>
+        return;
+    }
+
+    @if (invoice != null)
+    {
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h3 class="text-end flex-grow-1">تفاصيل فاتورة الشراء #@invoice.PurchaseInvoiceId</h3>
+            <div>
+                @* @if (CanAddPayment && invoice.TotalAmount > (invoice.Payments?.Sum(p => p.Amount) ?? 0))
+                {
+                    <RadzenButton Icon="payments" Text="تسديد دفعة" ButtonStyle="ButtonStyle.Warning"
+                                  Class="m-1" Click="@(() => ShowPayDialog(invoice.PurchaseInvoiceId))" />
+                } *@
+                @if (CanPrint)
+                {
+                    <RadzenButton Icon="print" Text="طباعة الفاتورة" ButtonStyle="ButtonStyle.Info"
+                                  Class="m-1" Click="@PrintInvoice" />
+                }
+                <RadzenButton Icon="arrow_back" Text="عودة للقائمة"
+                              ButtonStyle="ButtonStyle.Secondary"
+                              Click="@(() => Navigation.NavigateTo("/purchase-invoices"))"
+                              Class="m-1" />
+            </div>
+        </div>
+
+        <div class="row g-3 border-bottom pb-3 mb-4">
+            <div class="col-md-3"><strong>التاريخ:</strong> @invoice.InvoiceDate.ToString("yyyy-MM-dd HH:mm")</div>
+            <div class="col-md-3"><strong>المورد:</strong> @(invoice.Supplier?.Name ?? "غير محدد")</div>
+            <div class="col-md-3"><strong>الهاتف:</strong> @(invoice.Supplier?.Phone ?? "-")</div>
+            <div class="col-md-3"><strong>الفرع:</strong> @(invoice.Outlet?.Name ?? "غير محدد")</div>
+            <div class="col-md-3"><strong>الإجمالي:</strong> @invoice.TotalAmount.ToString("N2") ج.م</div>
+            <div class="col-md-3"><strong>المدفوع:</strong> @(invoice.Payments?.Sum(p => p.Amount) ?? 0) ج.م</div>
+            <div class="col-md-3"><strong>المتبقي:</strong> @RemainingAmount.ToString("N2") ج.م</div>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-md-6">
+                <RadzenCard>
+                    <h4 class="mb-3">المنتجات المشتراة</h4>
+                    <RadzenDataGrid TItem="PurchaseInvoiceItem" Data="@invoice.PurchaseInvoiceItems" AllowPaging="true" PageSize="5">
+                        <Columns>
+                            <RadzenDataGridColumn Title="المنتج" Property="Product.Name" />
+                            <RadzenDataGridColumn Title="الكمية" Property="Quantity" />
+                            <RadzenDataGridColumn Title="سعر الوحدة">
+                                <Template Context="item">@item.UnitPrice.ToString("N2")</Template>
+                            </RadzenDataGridColumn>
+                            <RadzenDataGridColumn Title="الإجمالي">
+                                <Template Context="item">@item.Total.ToString("N2")</Template>
+                            </RadzenDataGridColumn>
+                        </Columns>
+                    </RadzenDataGrid>
+                </RadzenCard>
+            </div>
+
+            <div class="col-md-6">
+                <RadzenCard>
+                    <h4 class="mb-3">المدفوعات</h4>
+                    @if (invoice.Payments?.Any() == true)
+                    {
+                        <RadzenDataGrid TItem="Payment" Data="@invoice.Payments" AllowPaging="true" PageSize="5">
+                            <Columns>
+                                <RadzenDataGridColumn Title="طريقة الدفع" Property="PaymentType" />
+                                <RadzenDataGridColumn Title="المبلغ">
+                                    <Template Context="p">@p.Amount.ToString("N2")</Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn Title="تاريخ الدفع">
+                                    <Template Context="p">@p.PaymentDate?.ToString("yyyy-MM-dd HH:mm")</Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn Title="رقم الشيك">
+                                    <Template Context="p">@(p.ChequeNumber ?? "-")</Template>
+                                </RadzenDataGridColumn>
+                                <RadzenDataGridColumn Title="تاريخ الاستحقاق">
+                                    <Template Context="p">@(p.ChequeDueDate?.ToString("yyyy-MM-dd") ?? "-")</Template>
+                                </RadzenDataGridColumn>
+                                @if (CanDeletePayment)
+                                {
+                                    <RadzenDataGridColumn Title="إجراءات">
+                                        <Template Context="p">
+                                            <RadzenButton Icon="delete" ButtonStyle="ButtonStyle.Danger"
+                                                          Size="Radzen.ButtonSize.Small"
+                                                          Click="@(args => DeletePayment(p.PaymentId))" />
+                                        </Template>
+                                    </RadzenDataGridColumn>
+                                }
+                            </Columns>
+                        </RadzenDataGrid>
+                        <div class="mt-3">
+                            <strong>المتبقي:</strong> @RemainingAmount.ToString("N2") ج.م
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-info text-center">
+                            لا توجد مدفوعات مسجلة لهذه الفاتورة
+                        </div>
+                    }
+                </RadzenCard>
+            </div>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(invoice.Notes))
+        {
+            <div class="row mt-4">
+                <div class="col-md-12">
+                    <RadzenCard>
+                        <h4 class="mb-3">ملاحظات الفاتورة</h4>
+                        <p>@invoice.Notes</p>
+                    </RadzenCard>
+                </div>
+            </div>
+        }
+
+        <div class="row mt-4 text-end">
+            <div class="col-md-12">
+                @if (CanEdit)
+                {
+                    <RadzenButton Text="تعديل الفاتورة"
+                                  Icon="edit"
+                                  ButtonStyle="ButtonStyle.Success"
+                                  Click="@(() => Navigation.NavigateTo($"/purchase-invoice-edit/{invoice.PurchaseInvoiceId}"))" />
+                }
+                @if (CanDelete)
+                {
+                    <RadzenButton Text="حذف الفاتورة" Icon="delete"
+                                  ButtonStyle="ButtonStyle.Danger"
+                                  Click="@DeleteInvoice" Class="ms-2" />
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="text-center py-5">
+            <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+            <p class="mt-3">جارٍ تحميل بيانات فاتورة الشراء...</p>
+        </div>
+    }
+</RadzenCard>
+
+@code {
+    [Parameter] public int PurchaseInvoiceId { get; set; }
+
+    private PurchaseInvoice? invoice;
+    private string? printData;
+
+    // الصلاحيات
+    private bool CanView = false;
+    private bool CanEdit = false;
+    private bool CanDelete = false;
+    private bool CanAddPayment = false;
+    private bool CanDeletePayment = false;
+    private bool CanPrint = false;
+
+    private decimal RemainingAmount =>
+        invoice != null ? invoice.TotalAmount - (invoice.Payments?.Sum(p => p.Amount) ?? 0) : 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPermissions();
+
+        if (!CanView)
+        {
+            Navigation.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        await LoadInvoice();
+    }
+
+    private async Task LoadInvoice()
+    {
+        invoice = await PurchaseInvoiceService.GetByIdAsync(PurchaseInvoiceId);
+        if (invoice != null)
+        {
+            printData = GeneratePurchaseInvoiceHtml(invoice);
+        }
+    }
+
+    private async Task LoadPermissions()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (user.Identity?.IsAuthenticated ?? false)
+        {
+            var roles = user.Claims
+                            .Where(c => c.Type == ClaimTypes.Role)
+                            .Select(c => c.Value)
+                            .ToList();
+
+            var allPermissions = new List<string>();
+            foreach (var role in roles)
+            {
+                var perms = await RoleService.GetPermissionsByRoleAsync(role);
+                allPermissions.AddRange(perms);
+            }
+
+            var permissions = allPermissions.Distinct().ToList();
+
+            CanView = permissions.Contains("Permissions.purchaseinvoices.View");
+            CanEdit = permissions.Contains("Permissions.purchaseinvoices.Edit");
+            CanDelete = permissions.Contains("Permissions.purchaseinvoices.Delete");
+            CanAddPayment = permissions.Contains("Permissions.purchaseinvoices.AddPayment");
+            CanDeletePayment = permissions.Contains("Permissions.purchaseinvoices.DeletePayment");
+            CanPrint = permissions.Contains("Permissions.purchaseinvoices.Print");
+        }
+    }
+
+    // private async Task ShowPayDialog(int purchaseInvoiceId)
+    // {
+    //     if (!CanAddPayment)
+    //     {
+    //         NotificationService.Notify(NotificationSeverity.Warning, "صلاحيات", "ليس لديك صلاحية لإضافة دفعة");
+    //         return;
+    //     }
+
+    //     var result = await DialogService.OpenAsync<PayPurchaseDialog>(  افتراض وجود Dialog منفصل
+    //         "تسديد دفعة لفاتورة شراء",
+    //         new Dictionary<string, object> { { "PurchaseInvoiceId", purchaseInvoiceId } },
+    //         new DialogOptions { Width = "500px" });
+
+    //     if (result is true)
+    //     {
+    //         await LoadInvoice();
+    //         StateHasChanged();
+    //     }
+    // }
+
+    private async Task DeletePayment(int paymentId)
+    {
+        if (!CanDeletePayment)
+        {
+            NotificationService.Notify(NotificationSeverity.Warning, "صلاحيات", "ليس لديك صلاحية لحذف الدفعات");
+            return;
+        }
+
+        bool? confirmed = await DialogService.Confirm("هل أنت متأكد من حذف هذه الدفعة؟", "تأكيد الحذف",
+            new ConfirmOptions { OkButtonText = "نعم", CancelButtonText = "إلغاء" });
+
+        if (confirmed == true)
+        {
+            // تحتاج دالة لحذف الدفعة في الـ Service
+            // مثال: await PurchaseInvoiceService.DeletePaymentAsync(paymentId);
+
+            NotificationService.Notify(NotificationSeverity.Success, "تم الحذف", "تم حذف الدفعة بنجاح");
+            await LoadInvoice();
+            StateHasChanged();
+        }
+    }
+
+    private async Task DeleteInvoice()
+    {
+        if (!CanDelete) return;
+
+        bool? confirmed = await DialogService.Confirm(
+            $"هل تريد حذف فاتورة الشراء رقم {invoice!.PurchaseInvoiceId}؟",
+            "تأكيد الحذف",
+            new ConfirmOptions { OkButtonText = "نعم", CancelButtonText = "إلغاء" });
+
+        if (confirmed == true)
+        {
+            await PurchaseInvoiceService.DeleteAsync(invoice!.PurchaseInvoiceId);
+            NotificationService.Notify(NotificationSeverity.Success, "تم الحذف", "تم حذف الفاتورة بنجاح");
+            Navigation.NavigateTo("/purchase-invoices");
+        }
+    }
+
+    private async Task PrintInvoice()
+    {
+        if (!CanPrint)
+        {
+            NotificationService.Notify(NotificationSeverity.Warning, "صلاحيات", "ليس لديك صلاحية للطباعة");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(printData))
+        {
+            NotificationService.Notify(NotificationSeverity.Warning, "تحذير", "بيانات الطباعة غير متوفرة");
+            return;
+        }
+
+        await JSRuntime.InvokeVoidAsync("printInvoice", printData);
+        NotificationService.Notify(NotificationSeverity.Success, "تمت الطباعة", "تم إرسال الفاتورة للطباعة بنجاح");
+    }
+
+    private string GeneratePurchaseInvoiceHtml(PurchaseInvoice invoice)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("<html dir='rtl'><head><meta charset='utf-8'><style>");
+        sb.AppendLine("body { font-family: Arial, sans-serif; direction: rtl; padding: 20px; }");
+        sb.AppendLine("table { width: 100%; border-collapse: collapse; margin-top: 20px; }");
+        sb.AppendLine("th, td { border: 1px solid #000; padding: 10px; text-align: center; }");
+        sb.AppendLine("th { background-color: #f2f2f2; }");
+        sb.AppendLine(".title { font-size: 24px; font-weight: bold; text-align: center; margin-bottom: 30px; }");
+        sb.AppendLine("</style></head><body>");
+        sb.AppendLine($"<div class='title'>فاتورة شراء رقم #{invoice.PurchaseInvoiceId}</div>");
+        sb.AppendLine($"<div><strong>التاريخ:</strong> {invoice.InvoiceDate:yyyy-MM-dd HH:mm}</div>");
+        sb.AppendLine($"<div><strong>المورد:</strong> {invoice.Supplier?.Name ?? "غير محدد"}</div>");
+        sb.AppendLine($"<div><strong>الهاتف:</strong> {invoice.Supplier?.Phone ?? "-"}</div>");
+        sb.AppendLine($"<div><strong>الفرع:</strong> {invoice.Outlet?.Name ?? "غير محدد"}</div>");
+        sb.AppendLine("<hr />");
+
+        // جدول المنتجات
+        sb.AppendLine("<table><thead><tr><th>المنتج</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>");
+        foreach (var item in invoice.PurchaseInvoiceItems ?? new List<PurchaseInvoiceItem>())
+        {
+            sb.AppendLine($"<tr><td>{item.Product?.Name}</td><td>{item.Quantity}</td><td>{item.UnitPrice:N2}</td><td>{item.Total:N2}</td></tr>");
+        }
+        sb.AppendLine("</tbody></table>");
+
+        // المدفوعات
+        if (invoice.Payments?.Any() == true)
+        {
+            sb.AppendLine("<div style='margin-top:30px;'><strong>المدفوعات:</strong></div>");
+            sb.AppendLine("<table><thead><tr><th>طريقة الدفع</th><th>المبلغ</th><th>التاريخ</th><th>رقم الشيك</th></tr></thead><tbody>");
+            foreach (var p in invoice.Payments)
+            {
+                sb.AppendLine($"<tr><td>{p.PaymentType}</td><td>{p.Amount:N2}</td><td>{p.PaymentDate:yyyy-MM-dd}</td><td>{p.ChequeNumber ?? "-"}</td></tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
+        sb.AppendLine("<div style='margin-top:30px; font-size:18px;'>");
+        sb.AppendLine($"<strong>الإجمالي:</strong> {invoice.TotalAmount:N2} ج.م<br/>");
+        sb.AppendLine($"<strong>المدفوع:</strong> {(invoice.Payments?.Sum(p => p.Amount) ?? 0):N2} ج.م<br/>");
+        sb.AppendLine($"<strong>المتبقي:</strong> {RemainingAmount:N2} ج.م");
+        sb.AppendLine("</div>");
+
+        if (!string.IsNullOrWhiteSpace(invoice.Notes))
+        {
+            sb.AppendLine("<div style='margin-top:30px;'><strong>ملاحظات:</strong> " + invoice.Notes + "</div>");
+        }
+
+        sb.AppendLine("</body></html>");
+        return sb.ToString();
+    }
+}

@@ -1,0 +1,58 @@
+﻿@using FullPos.Models
+@using Radzen
+@inject DialogService DialogService
+
+<RadzenDialog Title="الشيكات المستحقة للصرف">
+    <div class="p-4 bg-white rounded shadow-sm" dir="rtl">
+        @if (DueChecks == null || !DueChecks.Any())
+        {
+            <p class="text-center text-muted">لا توجد شيكات مستحقة للصرف خلال الفترة المحددة.</p>
+        }
+        else
+        {
+            <h5 class="mb-3 text-primary">تفاصيل الشيكات المستحقة خلال 7 أيام</h5>
+
+            <table class="table table-bordered table-striped table-hover">
+                <thead class="table-secondary text-center">
+                    <tr>
+                        <th>المبلغ</th>
+                        <th>نوع الدفع</th>
+                        <th>رقم الشيك</th>
+                        <th>تاريخ الاستحقاق</th>
+                        <th>حالة الدفع</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var check in DueChecks)
+                    {
+                        <tr class="@(!check.IsPaid ? "table-warning" : "") text-center">
+                            <td>@check.Amount.ToString("N2")</td>
+                            <td>@check.PaymentType</td>
+                            <td>@check.ChequeNumber</td>
+                            <td>@check.ChequeDueDate?.ToString("yyyy-MM-dd")</td>
+                            <td>
+                                <span class="badge @(check.IsPaid ? "bg-success" : "bg-danger")">
+                                    @(check.IsPaid ? "تم الصرف" : "لم يتم الصرف")
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+
+        <div class="text-end mt-4">
+            <RadzenButton Text="إغلاق" Icon="close" ButtonStyle="ButtonStyle.Secondary" Click="@CloseDialog" />
+        </div>
+    </div>
+</RadzenDialog>
+
+@code {
+    [Parameter]
+    public List<Payment> DueChecks { get; set; } = new();
+
+    void CloseDialog()
+    {
+        DialogService.Close(null);
+    }
+}

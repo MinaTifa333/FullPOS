@@ -1,0 +1,18 @@
+﻿@using FullPos.Services
+@inject DarkModeService DarkModeService
+
+<button class="btn btn-outline-secondary" @onclick="DarkModeService.ToggleDarkMode">
+    <i class="fas @(DarkModeService.IsDarkMode ? "fa-sun" : "fa-moon")"></i>
+</button>
+
+
+@code {
+        [Parameter] public EventCallback OnToggled { get; set; }
+
+    private async Task OnToggleClicked()
+    {
+        await DarkModeService.ToggleDarkMode();
+        if (OnToggled.HasDelegate)
+            await OnToggled.InvokeAsync();
+    }
+}

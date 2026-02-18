@@ -1,0 +1,338 @@
+﻿@page "/Account/Login"
+@using System.ComponentModel.DataAnnotations
+@using FullPos.Data
+@using FullPos.Services
+@using Microsoft.AspNetCore.Authentication
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<ApplicationUser> SignInManager
+@inject UserManager<ApplicationUser> UserManager
+@inject NavigationManager NavigationManager
+@inject IdentityRedirectManager RedirectManager
+@inject IShopInfoService ShopInfoService
+<PageTitle>تسجيل الدخول</PageTitle>
+
+<!-- خلفية بيضاء ناعمة مع gradient خفيف -->
+<div class="full-screen-bg"></div>
+
+<div class="container d-flex justify-content-center align-items-center min-vh-100 py-4">
+    <div class="login-card shadow rounded-4 overflow-hidden bg-white w-100">
+        <div class="card-body p-4 p-sm-5 p-md-6">
+            <!-- اللوجو والعنوان -->
+            <div class="text-center mb-5">
+                <div class="d-inline-block position-relative">
+                    @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                    {
+                        <img src="@shopInfo.LogoPath" alt="شعار المنشأة" class="logo-img mb-4" />
+                    }
+                    else
+                    {
+                        <img src="images/logo/salesboxlogo.png" alt="Logo" class="logo-img mb-4" />
+                    }
+                </div>
+                <h2 class="fw-bold text-dark mt-3">تسجيل الدخول</h2>
+                <p class="text-muted">أهلاً بك مرة أخرى</p>
+            </div>
+
+            <!-- رسالة الخطأ -->
+            @if (!string.IsNullOrEmpty(loginErrorMessage))
+            {
+                <div class="alert alert-danger text-center mb-4">
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@loginErrorMessage
+                </div>
+            }
+
+            <!-- نموذج تسجيل الدخول -->
+            <EditForm Model="LoginInput" OnValidSubmit="LoginUser" FormName="LoginUserForm">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger mb-4" />
+
+                <div class="mb-4 position-relative">
+                    <i class="bi bi-person position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                    <InputText @bind-Value="LoginInput.Identifier"
+                               class="form-control form-control-lg ps-5"
+                               placeholder="اسم المستخدم أو البريد الإلكتروني"
+                               autocomplete="username" />
+                </div>
+
+                <div class="mb-4 position-relative">
+                    <i class="bi bi-lock position-absolute top-50 start-0 translate-middle-y text-muted ms-3"></i>
+                    <InputText @bind-Value="LoginInput.Password"
+                               type="@(showPassword ? "text" : "password")"
+                               class="form-control form-control-lg ps-5 pe-5"
+                               placeholder="كلمة المرور"
+                               autocomplete="current-password"
+                               id="passwordInput" />
+                    <button type="button"
+                            class="btn btn-link position-absolute top-50 end-0 translate-middle-y me-3 text-muted password-toggle"
+                            @onclick="TogglePassword"
+                            @onclick:preventDefault="true">
+                        <i class="bi @(showPassword ? "bi-eye-slash" : "bi-eye")"></i>
+                    </button>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center mb-5">
+                    <div class="form-check">
+                        <InputCheckbox @bind-Value="LoginInput.RememberMe" class="form-check-input" id="rememberMe" />
+                        <label class="form-check-label text-muted" for="rememberMe">تذكرني</label>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-bold" disabled="@isLoadingLogin">
+                    @(isLoadingLogin ? "جاري تسجيل الدخول..." : "تسجيل الدخول")
+                </button>
+
+                <div class="text-center mt-4">
+                    <a href="/Account/Register" class="text-primary fw-bold text-decoration-none">إنشاء حساب جديد</a>
+                </div>
+            </EditForm>
+
+            <hr class="my-5" />
+
+            <p class="text-center text-muted mb-4">أو تسجيل الدخول عبر</p>
+
+            <div class="d-grid gap-3">
+                @if (externalProviders.Any())
+                {
+                    <form method="post" action="/Account/PerformExternalLogin" @formname="external-login-form">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="returnUrl" value="@(ReturnUrl ?? "/")" />
+                        @foreach (var provider in externalProviders)
+                        {
+                            <button type="submit" name="provider" value="@provider.Name"
+                                    class="btn btn-outline-secondary btn-lg w-100 rounded-pill d-flex align-items-center justify-content-center gap-3 fw-bold">
+                                @GetProviderIcon(provider.Name)
+                                <span>@provider.DisplayName</span>
+                            </button>
+                        }
+                    </form>
+                }
+                else if (providersLoaded)
+                {
+                    <div class="alert alert-info text-center">لا توجد بوابات تسجيل دخول خارجية مُفعّلة حالياً.</div>
+                }
+                else
+                {
+                    <div class="text-center">
+                        <div class="spinner-border text-primary" role="status">
+                            <span class="visually-hidden">جاري التحميل...</span>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .full-screen-bg {
+        position: fixed;
+        inset: 0;
+        background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%);
+        z-index: -1;
+    }
+
+    .login-card {
+        max-width: 420px; /* زيادة طفيفة لتحسين المساحة على الشاشات المتوسطة */
+        border: none;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+        background: white;
+    }
+
+    .logo-img {
+        width: 100px;
+        height: 100px;
+        object-fit: contain;
+        border-radius: 50%;
+        border: 2px solid #e9ecef;
+        padding: 10px;
+    }
+
+    .form-control-lg {
+        border: 1px solid #ced4da;
+        border-radius: 0.75rem;
+        padding: 0.75rem 1rem 0.75rem 2.5rem;
+        transition: all 0.3s ease;
+    }
+
+        .form-control-lg:focus {
+            border-color: #0d6efd;
+            box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.15);
+        }
+
+    .btn-primary {
+        background-color: #0d6efd;
+        border: none;
+        transition: all 0.3s ease;
+    }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0b5ed7;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(13, 110, 253, 0.2);
+        }
+
+    .btn-outline-secondary {
+        border: 2px solid #6c757d;
+        color: #6c757d;
+        font-weight: 600;
+    }
+
+        .btn-outline-secondary:hover {
+            background-color: #6c757d;
+            color: white;
+            transform: translateY(-2px);
+        }
+
+    .password-toggle {
+        z-index: 10;
+        padding: 0;
+    }
+
+        .password-toggle i {
+            font-size: 1.3rem;
+        }
+
+    /* تحسينات الاستجابة لجميع الشاشات */
+    @@media (max-width: 576px) {
+        .login-card {
+            max-width: 100%;
+            margin: 0 1rem;
+            border-radius: 1rem;
+        }
+
+        .logo-img {
+            width: 80px;
+            height: 80px;
+        }
+
+        .card-body {
+            padding: 2rem !important;
+        }
+
+        h2 {
+            font-size: 1.5rem;
+        }
+
+        .form-control-lg {
+            font-size: 1rem;
+            padding: 0.65rem 1rem 0.65rem 2.5rem;
+        }
+
+        .btn-lg {
+            font-size: 1rem;
+            padding: 0.75rem;
+        }
+    }
+
+    @@media (max-width: 400px) {
+        .login-card {
+            margin: 0 0.5rem;
+        }
+
+        .d-flex.justify-content-between {
+            flex-direction: column;
+            align-items: start;
+            gap: 1rem;
+        }
+    }
+</style>
+
+@code {
+    // ... (الكود الخلفي بدون تغيير)
+    private string? loginErrorMessage;
+    private bool isLoadingLogin = false;
+    private bool showPassword = false;
+    private ShopInfo shopInfo = new();
+    private bool providersLoaded = false;
+    private List<AuthenticationScheme> externalProviders = new();
+
+    [SupplyParameterFromForm] private LoginInputModel LoginInput { get; set; } = new();
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+        externalProviders = (await SignInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+        providersLoaded = true;
+    }
+
+    private void TogglePassword()
+    {
+        showPassword = !showPassword;
+        StateHasChanged();
+    }
+
+    private RenderFragment GetProviderIcon(string providerName) => __builder =>
+    {
+        var icon = providerName.ToLower() switch
+        {
+            "google" => "bi bi-google text-danger",
+            "facebook" => "bi bi-facebook text-primary",
+            "microsoft" or "microsoftaccount" => "bi bi-microsoft text-info",
+            "apple" => "bi bi-apple",
+            _ => "bi bi-box-arrow-in-right"
+        };
+        <i class="@icon fs-4"></i>
+    };
+
+    private async Task LoginUser()
+    {
+        loginErrorMessage = null;
+        isLoadingLogin = true;
+
+        try
+        {
+            string? userNameToUse = LoginInput.Identifier;
+            if (LoginInput.Identifier.Contains("@"))
+            {
+                var userByEmail = await UserManager.FindByEmailAsync(LoginInput.Identifier);
+                if (userByEmail != null)
+                    userNameToUse = userByEmail.UserName;
+            }
+
+            var result = await SignInManager.PasswordSignInAsync(
+                userNameToUse ?? LoginInput.Identifier,
+                LoginInput.Password,
+                LoginInput.RememberMe,
+                lockoutOnFailure: false);
+
+            if (result.Succeeded)
+            {
+                RedirectManager.RedirectTo(ReturnUrl);
+            }
+            else if (result.RequiresTwoFactor)
+            {
+                RedirectManager.RedirectTo("Account/LoginWith2fa", new()
+                {
+                    ["returnUrl"] = ReturnUrl,
+                    ["rememberMe"] = LoginInput.RememberMe
+                });
+            }
+            else if (result.IsLockedOut)
+            {
+                RedirectManager.RedirectTo("Account/Lockout");
+            }
+            else
+            {
+                loginErrorMessage = "اسم المستخدم أو كلمة المرور غير صحيحة.";
+            }
+        }
+        finally
+        {
+            isLoadingLogin = false;
+        }
+    }
+
+    private sealed class LoginInputModel
+    {
+        [Required(ErrorMessage = "اسم المستخدم أو البريد الإلكتروني مطلوب.")]
+        public string Identifier { get; set; } = "";
+
+        [Required(ErrorMessage = "كلمة المرور مطلوبة.")]
+        [DataType(DataType.Password)]
+        public string Password { get; set; } = "";
+
+        [Display(Name = "تذكرني")]
+        public bool RememberMe { get; set; } = false;
+    }
+}

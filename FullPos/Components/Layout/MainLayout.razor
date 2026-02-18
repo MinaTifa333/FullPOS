@@ -1,0 +1,113 @@
+﻿@using FullPos.Services
+@inherits LayoutComponentBase
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+@inject DarkModeService DarkModeService
+<RadzenComponents @rendermode="InteractiveServer" />
+@inject NavigationManager NavigationManager
+<link href="css/invoice-print.css" rel="stylesheet" />
+<link href="css/print.css" rel="stylesheet" />
+@inject IJSRuntime JS
+
+<div dir="rtl" class="page">
+    <div class="sidebar">
+        <NavMenu />
+        <RadzenNotification />
+    </div>
+
+    <main>
+        <UserInfo />
+        <article class="content px-4">
+            <ErrorBoundary @ref="errorBoundary">
+                <ChildContent>
+                    @Body    
+                    
+
+                </ChildContent>
+                <ErrorContent>
+                    <div class="alert alert-danger text-center my-5 p-4 rounded shadow">
+                        <h4 class="alert-heading">حدث خطأ غير متوقع</h4>
+                        <p>تعذر تحميل بعض المحتوى بسبب مشكلة فنية مؤقتة.</p>
+                        <p>يمكنك إما إعادة المحاولة لإعادة تحميل المحتوى، أو إعادة تحميل الصفحة كاملة.</p>
+                        <button class="btn btn-success me-3" @onclick="Recover">
+                            إعادة المحاولة (بدون إعادة تحميل الصفحة)
+                        </button>
+                        <button class="btn btn-primary" @onclick="ReloadPage">
+                            إعادة تحميل الصفحة كاملة
+                        </button>
+                    </div>
+                </ErrorContent>
+            </ErrorBoundary>
+        </article>
+    </main>
+</div>
+
+<!-- إخفاء الرسالة الافتراضية للخطأ في Blazor تمامًا -->
+<div id="blazor-error-ui" style="display: none !important;">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+<style media="print">
+    /* إخفاء جميع العناصر غير المرتبطة بمحتوى الطباعة */
+    body * {
+        visibility: hidden;
+    }
+    /* إظهار فقط محتوى الفاتورة */
+    .invoice-container, .invoice-container * {
+        visibility: visible !important;
+    }
+    /* وضع الفاتورة في أعلى الصفحة للطباعة */
+    .invoice-container {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100% !important;
+        margin: 0;
+        padding: 0;
+    }
+    /* إخفاء القائمة الجانبية والشريط العلوي */
+    .sidebar,
+    .navbar,
+    .no-print {
+        display: none !important;
+    }
+    /* إزالة المساحات المحجوزة في Layout */
+    main, article.content {
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+</style>
+
+<script>
+    function confirmAndPrint() {
+        const alreadySeen = localStorage.getItem("printWarningSeen");
+        if (!alreadySeen) {
+            const msg = "⚠️ فعّل خيار 'Background graphics' قبل الطباعة.\nهل تريد المتابعة؟";
+            if (confirm(msg)) {
+                localStorage.setItem("printWarningSeen", "true");
+                window.print();
+            }
+        } else {
+            window.print();
+        }
+    }
+</script>
+
+@code {
+    private ErrorBoundary? errorBoundary;
+
+    private void Recover()
+    {
+        errorBoundary?.Recover();
+    }
+
+    private void ReloadPage()
+    {
+        NavigationManager.NavigateTo(NavigationManager.Uri, forceLoad: true);
+    }
+
+
+
+
+}

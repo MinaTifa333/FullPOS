@@ -1,0 +1,262 @@
+﻿@page "/dashboard"
+@using FullPos.Services
+@using FullPos.Services.DTO
+@using Radzen
+@using Radzen.Blazor
+@inject ProductService ProductService
+@inject CategoryService CategoryService
+@inject CustomerService CustomerService
+@inject InvoiceService InvoiceService
+@inject OutletService OutletService
+
+@rendermode InteractiveServer
+
+<style>
+    .card-custom {
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+        border-radius: 15px;
+        transition: transform 0.3s ease, box-shadow 0.3s ease;
+        background: #ffffffcc;
+        padding: 1rem;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+
+        .card-custom:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 16px 30px rgba(0, 0, 0, 0.2);
+        }
+
+    .icon-circle {
+        width: 48px;
+        height: 48px;
+        border-radius: 50%;
+        background: white;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 24px;
+        box-shadow: 0 2px 8px rgb(0 0 0 / 0.1);
+    }
+
+    .card-title-section {
+        font-size: 1.15rem;
+        letter-spacing: 0.02em;
+        user-select: none;
+    }
+
+    .form-select-sm {
+        max-width: 150px;
+    }
+
+    .btn-lowstock {
+        min-width: 220px;
+        font-weight: 600;
+        font-size: 0.9rem;
+        border-radius: 30px;
+        padding: 0.4rem 1.2rem;
+        transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+        .btn-lowstock:hover {
+            background-color: #dc3545;
+            color: white;
+            border-color: #dc3545;
+        }
+</style>
+
+<div class="container py-4" dir="rtl">
+    <h2 class="mb-4 text-primary fw-bolder d-flex align-items-center gap-2">
+        <i class="bi bi-speedometer2 fs-3"></i> لوحة التحكم
+    </h2>
+
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-5 g-4 mb-4">
+        @Card("المنتجات", productCount, "primary", "bi-box")
+        @Card("التصنيفات", categoryCount, "success", "bi-tags")
+        @Card("العملاء", customerCount, "warning", "bi-people-fill")
+        @Card("الفروع", outletCount, "info", "bi-building")
+        @Card("مبيعات اليوم", $"{todaySales:0.00} ج.م", "danger", "bi-cash-coin")
+    </div>
+
+    <RadzenCard class="mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 class="text-primary">مبيعات الفترة المختارة</h5>
+            <select class="form-select form-select-sm" @onchange="OnRangeChanged">
+                <option value="7" selected>آخر 7 أيام</option>
+                <option value="30">آخر شهر</option>
+                <option value="90">آخر 3 أشهر</option>
+                <option value="365">آخر سنة</option>
+            </select>
+        </div>
+        <RadzenChart Style="height: 300px;">
+            <RadzenLineSeries Data="@filteredSales" CategoryProperty="Date" ValueProperty="Total" />
+            <RadzenCategoryAxis FormatString="dd/MM" />
+            <RadzenValueAxis />
+        </RadzenChart>
+    </RadzenCard>
+
+    <RadzenCard class="mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 class="text-primary">أفضل المنتجات مبيعاً</h5>
+        </div>
+        <RadzenChart Style="height: 300px;">
+            <RadzenColumnSeries Data="@topProducts" CategoryProperty="ProductName" ValueProperty="QuantitySold" />
+            <RadzenCategoryAxis />
+            <RadzenValueAxis />
+        </RadzenChart>
+    </RadzenCard>
+
+    <RadzenCard class="mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 class="text-info">مبيعات حسب الفروع (آخر 7 أيام)</h5>
+        </div>
+        <RadzenChart Style="height: 300px;">
+            <RadzenColumnSeries Data="@weeklyOutletSales" CategoryProperty="OutletName" ValueProperty="TotalSales" />
+            <RadzenCategoryAxis />
+            <RadzenValueAxis />
+        </RadzenChart>
+    </RadzenCard>
+
+    <RadzenCard class="mb-4">
+        <div class="d-flex justify-content-between align-items-center">
+            <h5 class="text-danger">المنتجات منخفضة الكمية</h5>
+        </div>
+        <div>
+            @if (lowStockProducts?.Any() == true)
+            {
+                <ul class="list-group list-group-flush mb-3" style="max-height: 220px; overflow-y:auto;">
+                    @foreach (var p in lowStockProducts.Take(5))
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>@p.ProductName</span>
+                            <span class="badge rounded-pill bg-danger-subtle text-danger">@p.QuantityInStock</span>
+                        </li>
+                    }
+                </ul>
+                <div class="text-center">
+                    <button class="btn btn-outline-danger btn-lowstock" @onclick="() => showLowStockModal = true">
+                        عرض كل المنتجات منخفضة الكمية
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div class="alert alert-success m-0">✅ لا توجد منتجات منخفضة حالياً</div>
+            }
+        </div>
+    </RadzenCard>
+
+    @if (showLowStockModal)
+    {
+        <div class="modal-backdrop fade show"></div>
+        <div class="modal fade show d-block" tabindex="-1" aria-modal="true" role="dialog" style="z-index:1050;">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable mx-auto">
+                <div class="modal-content rounded-4 shadow">
+                    <div dir="rtl" class="modal-header bg-danger text-white">
+                        <button type="button" dir="ltr" class="btn-close btn-close-white" aria-label="إغلاق" @onclick="() => showLowStockModal = false"></button>
+                        <h5 class="modal-title">جميع المنتجات منخفضة الكمية</h5>
+                    </div>
+                    <div class="modal-body">
+                        @if (lowStockProducts == null)
+                        {
+                            <p>جاري التحميل...</p>
+                        }
+                        else if (!lowStockProducts.Any())
+                        {
+                            <p>لا توجد منتجات منخفضة حالياً.</p>
+                        }
+                        else
+                        {
+                            <table class="table table-striped table-bordered mb-0">
+                                <thead class="table-danger">
+                                    <tr>
+                                        <th>اسم المنتج</th>
+                                        <th>الكمية المتوفرة</th>
+                                        <th>تفاصيل الفروع</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var p in lowStockProducts)
+                                    {
+                                        <tr>
+                                            <td>@p.ProductName</td>
+                                            <td>@p.QuantityInStock</td>
+                                            <td>
+                                                @foreach (var detail in p.OutletDetails)
+                                                {
+                                                    <div>@detail</div>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="() => showLowStockModal = false">إغلاق</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private int productCount;
+    private int categoryCount;
+    private int customerCount;
+    private int outletCount;
+    private decimal todaySales;
+    private List<DailySales> filteredSales = new();
+    private List<TopProductDto> topProducts = new();
+    private List<LowStockProductDto> lowStockProducts = new();
+    private List<OutletWeeklySales> weeklyOutletSales = new();
+    private int selectedRange = 7;
+    private bool showLowStockModal = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        productCount = await ProductService.CountAsync();
+        categoryCount = await CategoryService.CountAsync();
+        customerCount = await CustomerService.CountAsync();
+        outletCount = await OutletService.CountAsync();
+        todaySales = await InvoiceService.GetTodayTotalSalesAsync();
+        topProducts = await InvoiceService.GetTopSellingProductsAsync();
+        filteredSales = await InvoiceService.GetSalesForPeriodAsync(selectedRange);
+        lowStockProducts = await ProductService.GetGroupedLowStockAsync();
+        weeklyOutletSales = await InvoiceService.GetWeeklySalesByOutletAsync();
+    }
+
+    private async Task OnRangeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int range))
+        {
+            selectedRange = range;
+            filteredSales = await InvoiceService.GetSalesForPeriodAsync(selectedRange);
+            StateHasChanged();
+        }
+    }
+
+    private RenderFragment Card(string title, object value, string color, string icon) => builder =>
+    {
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "col");
+        builder.AddMarkupContent(2, $@"
+            <div class='card card-custom text-white bg-{color} h-100 shadow-sm border-0 rounded-4'>
+                <div class='card-body d-flex flex-column justify-content-between p-4'>
+                    <div class='d-flex align-items-center mb-3 gap-3'>
+                        <div class='icon-circle text-{color} bg-white shadow-sm'>
+                            <i class='bi {icon}'></i>
+                        </div>
+                        <h6 class='mb-0 fw-semibold'>{title}</h6>
+                    </div>
+                    <h3 class='fw-bold text-white text-end mb-0'>{value}</h3>
+                </div>
+            </div>
+        ");
+        builder.CloseElement();
+    };
+}

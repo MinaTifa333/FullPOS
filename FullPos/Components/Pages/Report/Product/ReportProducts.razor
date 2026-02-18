@@ -1,0 +1,227 @@
+﻿@page "/Report-Products"
+@rendermode InteractiveServer
+
+@using FullPos.Models
+@using FullPos.Services
+@using FullPos.Services.Export
+@using System.Security.Claims
+@inject ProductService ProductService
+@inject ExportServiceProducts ExportService
+@inject IJSRuntime JSRuntime
+@inject IHttpContextAccessor HttpContextAccessor
+@inject AuthenticationStateProvider AuthProvider
+@inject RoleService RoleService
+@inject NavigationManager Nav
+
+<div class="container py-4">
+    <div class="text-center mb-4">
+        <h3 class="text-primary">
+            <i class="bi bi-box-seam me-2"></i>تقرير المنتجات
+        </h3>
+    </div>
+
+    @if (!CanView)
+    {
+        <div class="alert alert-danger text-center">
+            🚫 لا تملك صلاحية عرض تقرير المنتجات
+        </div>
+    }
+    else
+    {
+        <!-- البحث والأزرار -->
+        <div class="row justify-content-center mb-4">
+            <div class="col-12 col-md-10 col-lg-8">
+                <div class="row g-2">
+                    <div class="col-12 col-md-6">
+                        <input class="form-control" placeholder="ابحث باسم المنتج أو الباركود..."
+                               @bind="searchTerm" @bind:event="oninput" />
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <button class="btn btn-primary w-100" @onclick="SearchProducts">
+                            <i class="bi bi-search me-1"></i> بحث
+                        </button>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        @if (CanExport)
+                        {
+                            <button class="btn btn-success w-100" @onclick="DownloadExcel">
+                                <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="text-center mt-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <div class="mt-2 text-muted">جاري تحميل البيانات...</div>
+            </div>
+        }
+        else if (!filteredProducts.Any())
+        {
+            <div class="alert alert-warning text-center">
+                <i class="bi bi-exclamation-circle-fill me-2"></i> لا توجد منتجات مطابقة للبحث.
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive shadow-sm rounded">
+                <table class="table table-bordered table-hover table-sm text-center align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>الصورة</th>
+                            <th>الاسم</th>
+                            <th>الباركود</th>
+                            <th>التصنيف</th>
+                            <th>شراء</th>
+                            <th>جملة</th>
+                            <th>قطاعي</th>
+                            <th>المخزون</th>
+                            <th>تفاصيل الفروع</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in filteredProducts)
+                        {
+                            <tr>
+                                <td>
+                                    @if (!string.IsNullOrEmpty(p.ImagePath))
+                                    {
+                                        <img src="@p.ImagePath" alt="@p.Name" class="img-thumbnail"
+                                             style="width: 55px; height: 55px; object-fit: cover;" />
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">لا توجد</span>
+                                    }
+                                </td>
+                                <td>@p.Name</td>
+                                <td><span class="badge bg-secondary">@p.Barcode</span></td>
+                                <td>@(p.Category?.Name ?? "بدون تصنيف")</td>
+                                <td>@p.PurchasePrice.ToString("0.##")</td>
+                                <td class="text-info fw-bold">@p.WholesalePrice.ToString("0.##")</td>
+                                <td class="text-success fw-bold">@p.RetailPrice.ToString("0.##")</td>
+                                <td class="fw-bold text-@(p.QuantityInStock < 5 ? "danger" : "success")">@p.QuantityInStock</td>
+                                <td class="text-start">
+                                    @if (p.ProductStocks?.Any() == true)
+                                    {
+                                        <ul class="mb-0 ps-3" style="font-size: 0.85rem;">
+                                            @foreach (var stock in p.ProductStocks)
+                                            {
+                                                <li><i class="bi bi-shop-window me-1 text-primary"></i> @stock.Outlet.Name: <strong>@stock.Quantity</strong></li>
+                                            }
+                                        </ul>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">لا يوجد</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private List<FullPos.Models.Product> products = new();
+    private List<FullPos.Models.Product> filteredProducts = new();
+    private string searchTerm = string.Empty;
+    private bool isLoading = true;
+
+    // صلاحيات
+    private bool CanView = false;
+    private bool CanExport = false;
+    private bool CanViewReports = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        var roles = user.Claims
+                        .Where(c => c.Type == ClaimTypes.Role)
+                        .Select(c => c.Value)
+                        .ToList();
+
+        var allPermissions = new List<string>();
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.CanViewReports.reportProducts.View");
+        CanExport = permissions.Contains("Permissions.CanViewReports.reportProducts.Export");
+        CanViewReports = permissions.Contains("Permissions.CanViewReports.CanViewReports.View");
+
+        if (!CanView)
+        {
+            Nav.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        try
+        {
+            products = await ProductService.GetProductsAsync();
+            filteredProducts = products;
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void SearchProducts()
+    {
+        if (string.IsNullOrWhiteSpace(searchTerm))
+        {
+            filteredProducts = products;
+        }
+        else
+        {
+            var term = searchTerm.Trim().ToLower();
+            filteredProducts = products
+                .Where(p => p.Name.ToLower().Contains(term) || p.Barcode.ToLower().Contains(term))
+                .ToList();
+        }
+    }
+
+    private async Task DownloadExcel()
+    {
+        if (!CanExport) return;
+
+        var userName = HttpContextAccessor.HttpContext?.User?.Identity?.Name ?? "غير معروف";
+        var bytes = ExportService.ExportProductsToExcel(filteredProducts, userName);
+        var base64 = Convert.ToBase64String(bytes);
+        var fileName = $"تقرير_المنتجات_{DateTime.Now:yyyyMMddHHmmss}.xlsx";
+        await JSRuntime.InvokeVoidAsync("downloadFile", fileName, base64);
+    }
+
+    public void Dispose()
+    {
+        products.Clear();
+        filteredProducts.Clear();
+    }
+}
+
+<script>
+    window.downloadFile = (filename, base64) => {
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + base64;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+</script>

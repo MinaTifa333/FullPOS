@@ -1,0 +1,47 @@
+﻿@using FullPos.Services
+@using Radzen
+@using Radzen.Blazor
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject InvoiceService InvoiceService
+
+<div class="mb-3" dir="rtl">
+    <label>المبلغ المدفوع</label>
+    <RadzenNumeric TValue="decimal" @bind-Value="payAmount" Min="0" Style="width:100%;" />
+</div>
+@if (!string.IsNullOrEmpty(payError))
+{
+    <div class="text-danger mb-2">@payError</div>
+}
+<div class="d-flex justify-content-end">
+    <RadzenButton Text="إلغاء" ButtonStyle="ButtonStyle.Light" Click="@(async () =>  DialogService.Close(false))" Class="me-2" />
+    <RadzenButton Text="دفع" ButtonStyle="ButtonStyle.Success" Click="@SubmitPayAsync" />
+</div>
+
+@code {
+    [Parameter] public int InvoiceId { get; set; }
+
+    private decimal payAmount;
+    private string payError = string.Empty;
+
+    private async Task SubmitPayAsync()
+    {
+        if (payAmount <= 0)
+        {
+            payError = "يرجى إدخال مبلغ صحيح";
+            return;
+        }
+
+        try
+        {
+            await InvoiceService.AddPaymentAsync(InvoiceId, payAmount);
+            NotificationService.Notify(NotificationSeverity.Success, "تم الدفع", "تم إضافة الدفعة بنجاح");
+             DialogService.Close(true);
+        }
+        catch (Exception ex)
+        {
+            payError = ex.Message;
+        }
+    }
+}
+

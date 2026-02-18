@@ -1,0 +1,395 @@
+﻿@page "/Outlet"
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services
+@using FullPos.Shared
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject IDbContextFactory<ApplicationDbContext> ContextFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject OutletService OutletService
+@inject RoleService RoleService
+@inject NavigationManager NavigationManager
+@inject DarkModeService DarkModeService
+@implements IDisposable
+@rendermode InteractiveServer
+
+<div class="main-wrapper @(DarkModeService.IsDarkMode ? "dark-mode bg-dark text-white" : "bg-light text-dark")">
+    <div class="container mt-4" dir="rtl">
+        @if (!CanView)
+        {
+            <div class="alert alert-danger text-center">🚫 لا تملك صلاحية عرض الفروع</div>
+        }
+        else
+        {
+            <!-- Header -->
+            <div class="d-flex justify-content-between flex-wrap gap-2 align-items-center mb-4">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-diagram-3-fill text-primary" style="font-size: 2rem;"></i>
+                    <h3 class="fs-2 fw-bold mb-0 @(DarkModeService.IsDarkMode ? "text-white" : "text-black")">إدارة الفروع</h3>
+                </div>
+
+                <div class="d-flex gap-2">
+                    <input class="form-control search-box"
+                           @bind="searchTerm"
+                           @bind:event="oninput"
+                           placeholder="🔍 ابحث عن فرع..." />
+
+                    @if (CanAdd)
+                    {
+                        <button class="btn btn-primary d-flex align-items-center px-3"
+                                @onclick="AddOutlet">
+                            <i class="bi bi-plus-circle me-2"></i> إضافة فرع
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <!-- Outlets Grid -->
+            <div class="row">
+                @if (isLoading)
+                {
+                    @for (int i = 0; i < 6; i++)
+                    {
+                        <div class="col-md-6 col-lg-4 mb-4">
+                            <div class="outlet-card skeleton"></div>
+                        </div>
+                    }
+                }
+                else if (FilteredOutlets?.Count > 0)
+                {
+                    @foreach (var outlet in FilteredOutlets)
+                    {
+                        <div class="col-md-6 col-lg-4 mb-4">
+                            <div class="outlet-card h-100">
+
+                                <div class="logo-container">
+                                    @if (!string.IsNullOrEmpty(outlet.LogoPath))
+                                    {
+                                        <img src="@outlet.LogoPath" class="logo-image" alt="@outlet.Name Logo" />
+                                    }
+                                    else
+                                    {
+                                        <i class="bi bi-shop placeholder-icon"></i>
+                                    }
+                                </div>
+
+                                <div class="card-body d-flex flex-column">
+                                    <h5 class="card-title outlet-title">@outlet.Name</h5>
+
+                                    <p class="card-text outlet-address">
+                                        <i class="bi bi-geo-alt-fill text-primary me-1"></i>@outlet.Address
+                                    </p>
+
+                                    <div class="action-btns mt-auto">
+                                        @if (CanEdit)
+                                        {
+                                            <button class="btn action-btn btn-edit" @onclick="() => EditOutlet(outlet)">
+                                                <i class="bi bi-pencil-square"></i>
+                                            </button>
+                                        }
+                                        @if (CanDelete)
+                                        {
+                                            <button class="btn action-btn btn-delete" @onclick="() => DeleteOutlet(outlet.OutletId)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="text-center text-muted">
+                        <i class="bi bi-info-circle" style="font-size: 1.5rem;"></i>
+                        <p>لا توجد نتيجة للبحث</p>
+                    </div>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<style>
+    .search-box {
+        width: 200px;
+        border-radius: 8px;
+    }
+
+    .outlet-card {
+        background: var(--bs-body-bg);
+        border: 1px solid #e3e8ef;
+        border-radius: 14px;
+        overflow: hidden;
+        transition: 0.3s ease;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 2px 8px rgba(0,0,0,.05);
+    }
+
+        .outlet-card:hover {
+            transform: translateY(-6px);
+            box-shadow: 0 12px 26px rgba(0,0,0,0.15);
+        }
+
+    .logo-container {
+        height: 150px;
+        background: #f4f7fb;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+
+    .logo-image {
+        max-width: 90%;
+        max-height: 90%;
+        object-fit: contain;
+        transition: transform .3s ease;
+    }
+
+    .outlet-card:hover .logo-image {
+        transform: scale(1.08);
+    }
+
+    .placeholder-icon {
+        font-size: 4rem;
+        color: #b4bcc9;
+        transition: transform .3s ease;
+    }
+
+    .outlet-card:hover .placeholder-icon {
+        transform: scale(1.1);
+    }
+
+    .outlet-title {
+        font-weight: 700;
+        font-size: 1.25rem;
+        margin-bottom: 6px;
+        color: #20364b;
+    }
+
+    .outlet-address {
+        color: #6c757d;
+        font-size: .95rem;
+    }
+
+    .action-btns {
+        display: flex;
+        justify-content: flex-end;
+        gap: .4rem;
+    }
+
+    .action-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        padding: 0;
+        font-size: .9rem;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        transition: .25s ease-in-out;
+    }
+
+    .btn-edit {
+        color: #0d6efd;
+        border: 1px solid #0d6efd;
+    }
+
+        .btn-edit:hover {
+            background: #0d6efd;
+            color: white;
+        }
+
+    .btn-delete {
+        color: #dc3545;
+        border: 1px solid #dc3545;
+    }
+
+        .btn-delete:hover {
+            background: #dc3545;
+            color: white;
+        }
+
+
+
+
+    /* Skeleton Loading */
+    .skeleton {
+        background: linear-gradient(90deg, #dcdcdc 25%, #e9e9e9 37%, #dcdcdc 63%);
+        background-size: 400% 100%;
+        animation: shimmer 1.2s infinite linear forwards;
+        height: 220px;
+        border-radius: 8px;
+    }
+
+    @@keyframes shimmer {
+        0%
+
+    {
+        background-position: 200% 0;
+    }
+
+    100% {
+        background-position: -200% 0;
+    }
+
+    }
+
+    /* Dark Mode */
+    .dark-mode .outlet-card {
+        background: #21232e;
+        border-color: #353744;
+    }
+
+        .dark-mode .outlet-card:hover {
+            box-shadow: 0 8px 20px rgba(255,255,255,0.05);
+        }
+
+    .dark-mode .logo-container {
+        background: #2b2d38;
+    }
+
+    .dark-mode .outlet-title {
+        color: #ffffff;
+    }
+
+    .dark-mode .outlet-address {
+        color: #cfcfd8;
+    }
+
+</style>
+
+@code {
+    List<Outlet> outlets = new();
+    string searchTerm = "";
+    bool isLoading = true;
+
+    bool CanView = false;
+    bool CanAdd = false;
+    bool CanEdit = false;
+    bool CanDelete = false;
+
+    List<Outlet> FilteredOutlets =>
+        string.IsNullOrEmpty(searchTerm)
+        ? outlets
+        : outlets.Where(o => o.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    protected override void OnInitialized()
+    {
+        DarkModeService.OnChange += StateHasChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (!user.Identity?.IsAuthenticated ?? true)
+        {
+            NavigationManager.NavigateTo("/Account/Login");
+            return;
+        }
+
+        var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
+        var allPermissions = new List<string>();
+
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.outlets.View");
+        CanAdd = permissions.Contains("Permissions.outlets.Add");
+        CanEdit = permissions.Contains("Permissions.outlets.Edit");
+        CanDelete = permissions.Contains("Permissions.outlets.Delete");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        await LoadOutlets();
+    }
+
+    async Task LoadOutlets()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        outlets = await OutletService.GetAllOutletAsync();
+
+        await Task.Delay(600); // أنيميشن التحميل
+        isLoading = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await DarkModeService.InitializeAsync();
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        DarkModeService.OnChange -= StateHasChanged;
+    }
+
+    async Task AddOutlet()
+    {
+        var result = await DialogService.OpenAsync<OutletForm>(
+            "إضافة فرع", new Dictionary<string, object> { ["Model"] = new Outlet() });
+
+        if (result is Outlet newOutlet)
+        {
+            await OutletService.AddOutletAsync(newOutlet);
+            await LoadOutlets();
+            NotificationService.Notify(NotificationSeverity.Success, "تمت الإضافة بنجاح");
+        }
+    }
+
+    async Task EditOutlet(Outlet outlet)
+    {
+        var clone = new Outlet
+            {
+                OutletId = outlet.OutletId,
+                Name = outlet.Name,
+                Address = outlet.Address,
+                LogoPath = outlet.LogoPath
+            };
+
+        var result = await DialogService.OpenAsync<OutletForm>(
+            "تعديل فرع", new Dictionary<string, object> { ["Model"] = clone });
+
+        if (result is Outlet updated)
+        {
+            await OutletService.UpdateOutletAsync(updated);
+            await LoadOutlets();
+            NotificationService.Notify(NotificationSeverity.Success, "تم التعديل بنجاح");
+        }
+    }
+
+    async Task DeleteOutlet(int id)
+    {
+        var confirmed = await DialogService.Confirm("هل أنت متأكد من حذف هذا الفرع؟", "تأكيد الحذف");
+        if (confirmed == true)
+        {
+            await OutletService.DeleteOutletAsync(id);
+            await LoadOutlets();
+            NotificationService.Notify(NotificationSeverity.Info, "تم الحذف بنجاح");
+        }
+    }
+}

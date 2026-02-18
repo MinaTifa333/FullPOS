@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+This file is used by the publish/package process of your Web project. You can customize the behavior of this process
+by editing this MSBuild file. In order to learn more about this please visit https://go.microsoft.com/fwlink/?LinkID=208121. 
+-->
+<Project>
+  <PropertyGroup>
+    <TimeStampOfAssociatedLegacyPublishXmlFile />
+    <EncryptedPassword>AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAM9hc34wOPU+2ym87IiL1hwAAAAACAAAAAAAQZgAAAAEAACAAAADeVdpnO1yGTbNps77d8q9VOrb/Ii+nKeHsI3iTaArFCgAAAAAOgAAAAAIAACAAAACJWlYz+u1VOorfq+2eyrvbE4YCgiPTaIkidnVY4my4ySAAAACrkwu19ysMErKFY+8rF62CS/DeR3LoO6srU4tJtVVZR0AAAACEwFjbhnoeJBO7RGr4zCcbsO6YMcyUqMCilAPxd7XVx3dMIl0BBebGxXOFXCdal1MnTIAtRSZKaG9DJTtUEyQ2</EncryptedPassword>
+    <History>True|2025-12-17T13:12:08.1964378Z||;True|2025-12-17T14:47:55.1235224+02:00||;True|2025-12-17T13:58:19.1323546+02:00||;True|2025-12-17T13:47:40.9544310+02:00||;True|2025-12-17T13:46:46.5941280+02:00||;True|2025-12-17T13:44:32.6726686+02:00||;True|2025-12-17T13:32:10.8948344+02:00||;True|2025-12-17T13:22:42.5370181+02:00||;True|2025-12-17T12:56:52.1799084+02:00||;True|2025-12-17T12:40:45.1571576+02:00||;True|2025-12-16T17:30:46.2181319+02:00||;True|2025-12-16T11:37:13.1282978+02:00||;True|2025-12-16T10:59:12.8556303+02:00||;</History>
+    <LastFailureDetails />
+  </PropertyGroup>
+</Project>

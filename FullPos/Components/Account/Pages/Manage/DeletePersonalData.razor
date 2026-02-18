@@ -1,0 +1,156 @@
+﻿@page "/Account/Manage/DeletePersonalData"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using FullPos.Data
+
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject IdentityUserAccessor UserAccessor
+@inject IdentityRedirectManager RedirectManager
+@inject ILogger<DeletePersonalData> Logger
+
+<PageTitle>حذف البيانات الشخصية</PageTitle>
+
+<div class="bg-gradient-to-br from-teal-200 via-indigo-200 to-pink-200 flex items-center justify-center min-h-screen font-sans">
+    <div class="container mx-auto px-6 py-16 max-w-lg">
+        <h1 class="text-5xl font-extrabold text-center text-indigo-900 mb-12 animate-fade-in">حذف البيانات الشخصية</h1>
+
+        <div class="bg-white p-10 rounded-3xl shadow-2xl transform transition-all duration-500 animate-slide-in">
+            <h2 class="text-3xl font-bold text-indigo-800 mb-8 text-center">حذف الحساب</h2>
+
+            @if (!string.IsNullOrEmpty(message))
+            {
+                <div class="bg-red-50 border-l-4 border-red-500 text-red-700 p-4 mb-6 rounded-lg animate-pulse" role="alert">
+                    @message
+                </div>
+            }
+
+            @if (isLoading)
+            {
+                <div class="flex justify-center mb-6">
+                    <div class="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-600"></div>
+                </div>
+            }
+
+            <div class="bg-yellow-50 border-l-4 border-yellow-500 text-yellow-700 p-4 mb-6 rounded-lg animate-pulse" role="alert">
+                <p>
+                    <strong>تحذير: حذف هذه البيانات سيؤدي إلى إزالة حسابك نهائيًا، ولا يمكن استعادته.</strong>
+                </p>
+            </div>
+
+            <EditForm Model="Input" FormName="delete-user" OnValidSubmit="OnValidSubmitAsync" method="post" class="space-y-6">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-red-500 text-sm font-semibold text-right" role="alert" />
+                @if (requirePassword)
+                {
+                    <div class="relative">
+                        <InputText type="password" @bind-Value="Input.Password" class="w-full p-4 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all duration-300 bg-gray-50 text-gray-800 placeholder-gray-400" autocomplete="current-password" aria-required="true" placeholder="أدخل كلمة المرور" />
+                        <label class="absolute -top-2.5 left-4 bg-white px-2 text-sm text-indigo-600 font-medium transition-all duration-200">كلمة المرور</label>
+                        <ValidationMessage For="() => Input.Password" class="text-red-500 text-sm mt-2 text-right" />
+                    </div>
+                }
+                <button type="submit" disabled="@isLoading" class="w-full bg-red-600 text-white p-4 rounded-xl hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed transform hover:-translate-y-1">
+                    @if (isLoading)
+                    {
+                        <span>جارٍ حذف الحساب...</span>
+                    }
+                    else
+                    {
+                        <span>حذف البيانات وإغلاق الحساب</span>
+                    }
+                </button>
+            </EditForm>
+        </div>
+    </div>
+</div>
+
+<style>
+    @@keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .animate-fade-in {
+        animation: fadeIn 0.6s ease-out;
+    }
+
+    @@keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateX(30px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+
+    .animate-slide-in {
+        animation: slideIn 0.6s ease-out;
+    }
+</style>
+
+@code {
+    private string? message;
+    private ApplicationUser user = default!;
+    private bool requirePassword;
+    private bool isLoading; // Added for loading state
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        user = await UserAccessor.GetRequiredUserAsync(HttpContext);
+        requirePassword = await UserManager.HasPasswordAsync(user);
+    }
+
+    private async Task OnValidSubmitAsync()
+    {
+        isLoading = true; // Set loading state
+        StateHasChanged();
+
+        if (requirePassword && !await UserManager.CheckPasswordAsync(user, Input.Password))
+        {
+            message = "خطأ: كلمة المرور غير صحيحة.";
+            isLoading = false;
+            StateHasChanged();
+            return;
+        }
+
+        var result = await UserManager.DeleteAsync(user);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException("حدث خطأ غير متوقع أثناء حذف المستخدم.");
+        }
+
+        await SignInManager.SignOutAsync();
+
+        var userId = await UserManager.GetUserIdAsync(user);
+        Logger.LogInformation("المستخدم ذو المعرف '{UserId}' قام بحذف حسابه.", userId);
+
+        isLoading = false;
+        RedirectManager.RedirectToCurrentPage();
+    }
+
+    private sealed class InputModel
+    {
+        [DataType(DataType.Password)]
+        [Display(Name = "كلمة المرور")]
+        [Required(ErrorMessage = "كلمة المرور مطلوبة.")]
+        public string Password { get; set; } = "";
+    }
+}

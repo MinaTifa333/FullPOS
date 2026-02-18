@@ -1,0 +1,1055 @@
+﻿@page "/"
+@using FullPos.Data
+@using FullPos.Services
+@using FullPos.Models
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@inject CategoryService CategoryService
+@inject ProductService ProductService
+@inject DarkModeService DarkModeService
+@inject NotificationService NotificationService
+@inject Radzen.NotificationService RadzenNotify
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject UserManager<ApplicationUser> UserManager
+@inject CartService CartService
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JS
+@implements IDisposable
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@inject CartStateService CartState
+@inject IShopInfoService ShopInfoService
+
+<div class="modern-ecom dark-mode">
+    <!-- Header مع بحث متقدم -->
+    <header class="modern-header glass">
+        <div class="header-content">
+            <div class="brand">
+                @if (!string.IsNullOrEmpty(shopInfo.Name))
+                {
+                    <h1 class="brand-name">@shopInfo.Name</h1>
+                }
+                else
+                {
+                    <h1 class="brand-name">SalesBox</h1>
+                }
+            </div>
+
+            <div class="search-container">
+                <div class="search-wrapper">
+                    <i class="bi bi-search search-icon"></i>
+                    <input type="text"
+                           class="search-input"
+                           placeholder="ابحث عن منتجاتك المفضلة..."
+                           @oninput="OnSearchInput" />
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- فلاتر متقدمة -->
+    <div class="filters-bar glass">
+        <div class="filters-wrapper">
+            <!-- الكاتيجوريات في المنتصف على الشاشات الكبيرة -->
+            <div class="category-chips">
+                <button class="chip @(selectedCategoryId == null ? "active" : "")"
+                        @onclick="() => SelectCategory(null)">
+                    الكل
+                </button>
+
+                @if (categories != null)
+                {
+                    @foreach (var category in categories)
+                    {
+                        <button class="chip @(selectedCategoryId == category.CategoryId ? "active" : "")"
+                                @onclick="() => SelectCategory(category.CategoryId)">
+                            @category.Name
+                        </button>
+                    }
+                }
+            </div>
+
+            <div class="sort-container">
+                <select @onchange="OnSortChanged" class="modern-select glass">
+                    <option value="none">ترتيب حسب: الأكثر صلة</option>
+                    <option value="price-asc">السعر: من الأقل إلى الأعلى</option>
+                    <option value="price-desc">السعر: من الأعلى إلى الأقل</option>
+                    <option value="name-asc">الاسم: أ → ي</option>
+                    <option value="name-desc">الاسم: ي → أ</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- نتائج البحث / الفلترة -->
+    @if (!string.IsNullOrWhiteSpace(searchTerm) || selectedCategoryId != null)
+    {
+        <div class="active-filters glass">
+            <span class="filter-summary">
+                <strong>@(searchTerm.Length > 0 ? $"\"{searchTerm}\"" : "جميع المنتجات")</strong>
+                @(selectedCategoryId != null ? $" • {categories?.FirstOrDefault(c => c.CategoryId == selectedCategoryId)?.Name}" : "")
+            </span>
+            <button class="clear-filters-btn" @onclick="ClearFilter">
+                <i class="bi bi-x-lg"></i> مسح الفلاتر
+            </button>
+        </div>
+    }
+
+    <!-- المحتوى الرئيسي -->
+    <main class="products-container">
+        @if (products == null)
+        {
+            <div class="loading-container">
+                <div class="modern-spinner"></div>
+                <p>جاري تحميل المنتجات...</p>
+            </div>
+        }
+        else if (products.Any())
+        {
+            <div class="products-grid">
+@foreach (var product in products)
+{
+    <div class="product-card glass hover-lift clickable-card" 
+         id="product-@product.ProductId"
+         @onclick="() => ShowQuickDetails(product)">
+        <div class="product-image-container">
+            @if (!string.IsNullOrEmpty(product.ImagePath))
+            {
+                <img src="@product.ImagePath"
+                     alt="@product.Name"
+                     loading="lazy"
+                     class="product-img" />
+            }
+            else
+            {
+                <div class="no-image">لا توجد صورة</div>
+            }
+
+                            <!-- عرض اشتري واحصل على (الإضافة الجديدة) -->
+                            @if (product.HasBuyGetOffer && product.BuyGetIsActive)
+                            {
+                                <div class="promo-ribbon-modern">
+
+                                    <span class="ribbon-text">
+                                        اشترِ @product.BuyQuantity واحصل على @product.GetFreeQuantity هدية!
+                                    </span>
+                                </div>
+                            }
+            @if (product.QuantityInStock <= 5 && product.QuantityInStock > 0)
+            {
+                <span class="stock-badge low">متبقي @product.QuantityInStock </span>
+            }
+            @if (CartState.AddedProductIds.Contains(product.ProductId))
+            {
+                <span class="cart-badge success">✓ تمت الإضافة</span>
+            }
+
+                          
+        </div>
+        <div class="product-info">
+            <h3 class="product-name text-white">@product.Name</h3>
+                            <div class="price-row">
+                                @if (product.HasDiscount)
+                                {
+                                    <span class="original-price text-decoration-line-through me-2">
+                                        @product.OriginalPrice?.ToString("N0") ج.م
+                                    </span>
+                                }
+
+                                <span class="current-price @(product.HasDiscount ? "discounted-price" : "")">
+                                    @product.RetailPrice.ToString("N0") ج.م
+                                </span>
+                   
+                                @if (product.HasDiscount)
+                                {
+                                    <span class="discount-corner">
+                                        -@product.DiscountPercentage%
+                                    </span>
+                                }
+                            </div>
+            <div class="actions">
+                <button class="btn-add-cart"
+                        @onclick="() => AddToCartFromHome(product)"
+                        @onclick:stopPropagation
+                        disabled="@(product.QuantityInStock == 0)">
+                    @if (CartState.AddedProductIds.Contains(product.ProductId))
+                    {
+                        <span>✓ في السلة</span>
+                    }
+                    else
+                    {
+                        <span>أضف للسلة</span>
+                    }
+                </button>
+                <button class="btn-buy-now"
+                        @onclick="() => BuyNowFromHome(product)"
+                        @onclick:stopPropagation
+                        disabled="@(product.QuantityInStock == 0)">
+                    اشترِ الآن
+                </button>
+            </div>
+        </div>
+    </div>
+}            
+            
+            </div>
+        }
+        else
+        {
+            <div class="empty-state">
+                <img src="/images/icons/noresults.png" alt="لا توجد نتائج" class="empty-illustration" />
+                <h3 class="text-white">لا توجد منتجات مطابقة</h3>
+                <p>حاول تغيير كلمات البحث أو الفلاتر</p>
+                <button class="btn-primary" @onclick="ClearFilter">عرض جميع المنتجات</button>
+            </div>
+        }
+    </main>
+</div>
+<!-- WhatsApp Floating Button -->
+<div class="whatsapp-container">
+    <a href="https://wa.me/201201080328?text=مرحبا،%20عايز%20استفسار%20عن..."
+       class="whatsapp-fab"
+       target="_blank">
+        <i class="bi bi-whatsapp"></i>
+        <span class="whatsapp-tooltip">تواصل واتساب</span>
+    </a>
+</div>
+<style>
+
+    .whatsapp-container {
+        position: fixed;
+        bottom: 25px;
+        left: 25px; /* ← الشمال */
+        z-index: 9999;
+    }
+
+    .whatsapp-fab {
+        position: relative;
+        width: 64px;
+        height: 64px;
+        background: #25D366;
+        color: white;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 2.2rem;
+        box-shadow: 0 5px 18px rgba(0,0,0,0.3);
+        transition: all 0.3s ease;
+        text-decoration: none;
+    }
+
+        .whatsapp-fab:hover {
+            transform: scale(1.15);
+            box-shadow: 0 12px 30px rgba(37,213,102,0.5);
+        }
+
+    .whatsapp-tooltip {
+        position: absolute;
+        left: 80px; /* ← غيرناه لليمين عشان الزر على الشمال */
+        top: 50%;
+        transform: translateY(-50%);
+        background: rgba(0,0,0,0.85);
+        color: white;
+        padding: 8px 16px;
+        border-radius: 8px;
+        font-size: 0.95rem;
+        white-space: nowrap;
+        opacity: 0;
+        visibility: hidden;
+        transition: all 0.3s ease;
+        pointer-events: none;
+    }
+
+    .whatsapp-fab:hover .whatsapp-tooltip {
+        opacity: 1;
+        visibility: visible;
+        left: 90px; /* ← يتحرك لليمين أكتر */
+    }
+    /* للشاشات الصغيرة */
+    @@media (max-width: 480px) {
+        .whatsapp-fab {
+            width: 58px;
+            height: 58px;
+            font-size: 1.9rem;
+            bottom: 20px;
+            left: 20px; /* ← مهم برضو هنا */
+        }
+    }
+
+
+
+
+
+
+
+    .promo-ribbon-modern {
+        position: absolute;
+        top: 2px;
+        left: -10px;
+        background: linear-gradient(90deg, #10b981 0%, #059669 100%);
+        color: white;
+        font-weight: 800;
+        font-size: 0.92rem;
+        padding: 0.55rem 3.5rem 0.55rem 4.8rem;
+        transform: skewX(-18deg);
+        transform-origin: left center;
+        box-shadow: 0 4px 14px rgba(16,185,129,0.4);
+        z-index: 6;
+        letter-spacing: 0.4px;
+        line-height: 1.3;
+        white-space: nowrap;
+    }
+
+        .promo-ribbon-modern span {
+            display: inline-block;
+            transform: skewX(18deg); /* تصحيح الميل */
+            padding-left: 0.4rem;
+        }
+
+
+
+
+
+
+
+
+
+    .promo-ribbon {
+        /* ... الخصائص الحالية اللي عندك ... */
+        position: absolute;
+        top: 30px;
+        left: 0;
+        background: #ef4444;
+        color: white;
+        padding: 1rem 4rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+        transform: rotate(-45deg) translateX(-25%) translateY(12px);
+        transform-origin: top right ;
+        box-shadow: 0 2px 8px rgba(239,68,68,0.5);
+        z-index: 6;
+        white-space: nowrap;
+        line-height: 1; /* ← مهم: يساعد في التحكم في المسافات الرأسية */
+    }
+
+    .ribbon-text {
+        display: inline-block;
+        padding-top: 8px; 
+
+         margin-top: 5px; 
+        text-align: justify-all;
+        min-width: 160px; /* ← عشان النص ما يتقطعش */
+    }
+
+      @*   /* للتأكد من ظهور النص كاملاً */
+        .promo-ribbon span {
+            display: inline-block;
+            min-width: 60px; /* قيمة تقريبية - جرب بين 160-220px */
+            text-align: justify-all;
+        } *@
+
+
+
+
+
+
+
+
+
+    .discounted-price {
+        color: #fbbf24;
+        font-weight: 800;
+        font-size: 1.4rem;
+    }
+
+    .discount-label {
+        color: #f87171;
+        font-size: 0.9rem;
+        font-weight: 500;
+    }
+
+    .discount-corner {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        background: #dc2626;
+        color: white;
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: bold;
+        font-size: 1rem;
+        box-shadow: 0 4px 12px rgba(220, 38, 38, 0.4);
+        z-index: 5;
+    }
+
+
+
+
+
+    .sort-container {
+        min-width: 260px;
+    }
+
+    .modern-select.glass {
+        width: 100%;
+        padding: 0.75rem 1.2rem;
+        border-radius: 50px;
+        border: 1px solid var(--border);
+        background: var(--glass-bg);
+        backdrop-filter: blur(16px);
+        color: var(--text);
+        font-size: 0.95rem;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+
+        .modern-select.glass:hover,
+        .modern-select.glass:focus {
+            background: rgba(30, 41, 59, 0.9);
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.18);
+            outline: none;
+        }
+
+
+
+    .clickable-card {
+        cursor: pointer;
+    }
+
+        .clickable-card:hover {
+            transform: translateY(-16px) scale(1.02);
+            box-shadow: 0 35px 70px -15px rgba(0, 0, 0, 0.5);
+        }
+
+            .clickable-card:hover .product-img {
+                transform: scale(1.15);
+            }
+
+    :root {
+        --primary: #818cf8;
+        --primary-dark: #6366f1;
+        --primary-light: #a5b4fc;
+        --success: #10b981;
+        --danger: #ef4444;
+        --text: #f3f4f6;
+        --text-light: #cbd5e1;
+        --text-muted: #94a3b8;
+        --bg: #0f172a;
+        --card-bg: rgba(15, 23, 42, 0.8);
+        --glass-bg: rgba(15, 23, 42, 0.6);
+        --border: rgba(255, 255, 255, 0.1);
+        --shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    }
+
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    html, body {
+        background: var(--bg) !important;
+        color: var(--text) !important;
+    }
+
+    .modern-ecom {
+        min-height: 100vh;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    .glass {
+        background: var(--glass-bg);
+        backdrop-filter: blur(16px);
+        -webkit-backdrop-filter: blur(16px);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        box-shadow: var(--shadow);
+    }
+
+    /* Header */
+    .modern-header {
+        position: sticky;
+        top: 0;
+        z-index: 1000;
+        padding: 1rem 4%;
+        margin: 1rem 4% 0;
+    }
+
+    .header-content {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .brand-name {
+        font-size: clamp(1.6rem, 5vw, 2rem);
+        font-weight: 800;
+        background: linear-gradient(90deg, var(--primary), var(--primary-light));
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        margin: 0;
+        text-align: center;
+    }
+
+    .search-container {
+        width: 100%;
+        max-width: 600px;
+        margin: 0 auto;
+    }
+
+    .search-wrapper {
+        position: relative;
+    }
+
+    .search-input {
+        width: 100%;
+        padding: 0.95rem 1rem 0.95rem 3.4rem;
+        border: 1px solid var(--border);
+        border-radius: 50px;
+        background: rgba(30, 41, 59, 0.7);
+        color: var(--text);
+        font-size: 1rem;
+    }
+
+        .search-input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .search-input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.25);
+            background: rgba(30, 41, 59, 0.9);
+        }
+
+    .search-icon {
+        position: absolute;
+        left: 1.2rem;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--text-light);
+        font-size: 1.2rem;
+    }
+
+    /* Filters Bar */
+    .filters-bar {
+        margin: 1.5rem 4%;
+        padding: 1rem 1.2rem;
+    }
+
+    .filters-wrapper {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .category-chips {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 0.7rem;
+        padding: 0.5rem 0;
+        scrollbar-width: none; /* Firefox */
+    }
+
+        .category-chips::-webkit-scrollbar {
+            display: none; /* Chrome/Safari */
+        }
+
+    .chip {
+        padding: 0.6rem 1.2rem;
+        border-radius: 50px;
+        font-size: 0.94rem;
+        font-weight: 500;
+        background: rgba(51, 65, 85, 0.6);
+        border: 1px solid var(--border);
+        color: var(--text);
+        cursor: pointer;
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+        .chip:hover {
+            background: rgba(71, 85, 105, 0.8);
+        }
+
+        .chip.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+
+    .sort-select {
+        /* padding: 0.7rem 1.2rem; */
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: rgba(51, 65, 85, 0.6);
+        color: var(--text);
+        font-size: 0.94rem;
+        width: 100%;
+        margin: 1rem 4%;
+        padding: 1rem 1rem;
+    }
+
+    .active-filters {
+        margin: 1rem 4%;
+        padding: 0.8rem 1.2rem;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.8rem;
+        font-size: 0.95rem;
+    }
+
+    .clear-filters-btn {
+        background: none;
+        border: none;
+        color: var(--primary);
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 1rem;
+        border-radius: 10px;
+    }
+
+        .clear-filters-btn:hover {
+            background: rgba(129, 140, 248, 0.15);
+        }
+
+    /* Products */
+    .products-container {
+        padding: 1.5rem 4%;
+        padding-bottom: 5rem;
+    }
+
+    .products-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 1.6rem;
+    }
+
+    .product-card {
+        border-radius: 20px;
+        overflow: hidden;
+        transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .product-image-container {
+        position: relative;
+        aspect-ratio: 4 / 3.2;
+        overflow: hidden;
+        background: rgba(30, 41, 59, 0.4);
+    }
+
+    .product-img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        transition: transform 0.7s ease;
+    }
+
+    .product-card:hover .product-img {
+        transform: scale(1.1);
+    }
+
+    .no-image {
+        height: 100%;
+        display: grid;
+        place-items: center;
+        color: var(--text-muted);
+        font-size: 1rem;
+        background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+    }
+
+    .stock-badge, .cart-badge {
+        position: absolute;
+        top: 12px;
+        padding: 0.4rem 0.9rem;
+        border-radius: 50px;
+        font-size: 0.8rem;
+        font-weight: 700;
+        backdrop-filter: blur(8px);
+    }
+
+        .stock-badge.low {
+            left: 12px;
+            background: rgba(239, 68, 68, 0.95);
+            color: white;
+        }
+
+        .cart-badge.success {
+            right: 12px;
+            background: rgba(16, 185, 129, 0.95);
+            color: white;
+        }
+
+    .product-info {
+        padding: 1.2rem 1.3rem;
+    }
+
+    .product-name {
+        font-size: 1.05rem;
+        font-weight: 600;
+        margin-bottom: 0.7rem;
+        line-height: 1.4;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+    }
+
+    .current-price {
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: var(--primary-light);
+    }
+
+    .actions {
+        display: flex;
+        gap: 0.8rem;
+        margin-top: 1rem;
+    }
+
+    .btn-add-cart, .btn-buy-now {
+        flex: 1;
+        padding: 0.85rem;
+        border: none;
+        border-radius: 14px;
+        font-weight: 600;
+        font-size: 0.95rem;
+        min-height: 48px; /* لسهولة اللمس */
+    }
+
+    .btn-add-cart {
+        background: var(--primary);
+        color: white;
+    }
+
+        .btn-add-cart:hover {
+            background: var(--primary-dark);
+        }
+
+    .btn-buy-now {
+        background: transparent;
+        color: var(--primary-light);
+        border: 2px solid var(--primary);
+    }
+
+        .btn-buy-now:hover {
+            background: var(--primary);
+            color: white;
+        }
+
+    /* Empty & Loading */
+    .loading-container, .empty-state {
+        min-height: 60vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 2rem;
+    }
+
+    .empty-illustration {
+        max-width: 80%;
+        margin-bottom: 1.5rem;
+    }
+    @@media (min-width: 992px) {
+        .centered-filters {
+            max-width: 1200px;
+            margin: 0 auto;
+            display: flex;
+            justify-content: center;
+            gap: 3rem;
+            align-items: center;
+        }
+
+        .category-chips {
+            justify-content: center;
+            flex-wrap: wrap;
+            max-width: 65%;
+        }
+
+        .sort-container {
+            width: 280px;
+            flex-shrink: 0;
+        }
+    }
+    /* Media Queries محسنة */
+    @@media (min-width: 640px) {
+        .header-content {
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .brand-name {
+            text-align: left;
+        }
+
+        .filters-wrapper {
+            flex-direction: row;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .sort-select {
+            width: 220px;
+            min-width: 220px;
+            margin-left: 8%;
+            margin-right: 8%;
+        }
+
+        .products-grid {
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 2rem;
+        }
+    }
+
+    @@media (min-width: 1024px) {
+        .modern-header, .filters-bar, .active-filters {
+            margin-left: 8%;
+            margin-right: 8%;
+        }
+
+        .products-container {
+            padding-left: 8%;
+            padding-right: 8%;
+        }
+    }
+
+    @@media (max-width: 480px) {
+        .modern-header {
+            margin: 0.8rem 3% 0;
+            padding: 0.8rem 3%;
+        }
+
+        .brand-name {
+            font-size: 1.6rem;
+        }
+
+        .search-input {
+            padding: 0.85rem 1rem 0.85rem 3.2rem;
+            font-size: 0.95rem;
+        }
+
+        .product-info {
+            padding: 1rem;
+        }
+
+        .current-price {
+            font-size: 1.25rem;
+        }
+
+        .actions {
+            gap: 0.6rem;
+        }
+
+        .btn-add-cart, .btn-buy-now {
+            font-size: 0.9rem;
+            padding: 0.8rem;
+        }
+    }
+</style>
+@code {
+    // الكود الأساسي لم يتم تغييره إطلاقاً
+    private List<Category>? categories;
+    private List<Product>? allProducts;
+    private List<Product>? products;
+    private int? selectedCategoryId;
+    private string searchTerm = string.Empty;
+    private string sortOption = "none";
+    private string? userId;
+    private System.Timers.Timer? debounceTimer;
+    private ShopInfo shopInfo = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+        DarkModeService.OnChange += StateHasChanged;
+        CartState.OnChange += async () => await InvokeAsync(StateHasChanged);
+
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            var appUser = await UserManager.GetUserAsync(user);
+            userId = appUser?.Id;
+            await RefreshCartState();
+        }
+
+        var categoriesTask = CategoryService.GetAllCategoriesAsync();
+        var productsTask = ProductService.GetProductsAsync();
+
+        await Task.WhenAll(categoriesTask, productsTask);
+
+        categories = await categoriesTask;
+        allProducts = (await productsTask)
+            .Where(p => p.QuantityInStock > 0)
+            .ToList();
+
+        products = allProducts?.ToList();
+    }
+
+    private async Task RefreshCartState()
+    {
+        if (string.IsNullOrEmpty(userId))
+        {
+            CartState.Clear();
+            return;
+        }
+
+        var items = await CartService.GetCartItemsAsync(userId);
+        CartState.SetQuantity(items.Sum(x => x.quantity));
+        CartState.AddedProductIds.Clear();
+        foreach (var item in items)
+            CartState.AddProductId(item.product.ProductId);
+    }
+
+    private async Task AddToCartFromHome(Product product)
+    {
+        if (string.IsNullOrEmpty(userId))
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Warning,
+                Summary = "تسجيل الدخول مطلوب",
+                Detail = "قم بتسجيل الدخول أولاً لإضافة المنتجات إلى السلة",
+                Duration = 4000
+            });
+            return;
+        }
+
+        if (product.QuantityInStock == 0)
+        {
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Warning,
+                Summary = "نفد المخزون",
+                Detail = "هذا المنتج غير متوفر حالياً"
+            });
+            return;
+        }
+
+        CartState.IncrementQuantity(1);
+        CartState.AddProductId(product.ProductId);
+        await InvokeAsync(StateHasChanged);
+
+        await JS.InvokeVoidAsync("addTemporaryClassById", $"product-{product.ProductId}", "added-effect", 600);
+
+        try
+        {
+            await CartService.AddToCartAsync(userId, product, 1);
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Success,
+                Summary = "تمت الإضافة",
+                Detail = $"{product.Name} تمت إضافته إلى السلة",
+                Duration = 3000
+            });
+        }
+        catch (Exception)
+        {
+            CartState.IncrementQuantity(-1);
+            CartState.RemoveProductId(product.ProductId);
+            await InvokeAsync(StateHasChanged);
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Error,
+                Summary = "فشلت الإضافة",
+                Detail = "حدث خطأ، حاول مرة أخرى"
+            });
+        }
+    }
+
+    private async Task BuyNowFromHome(Product product)
+    {
+        await AddToCartFromHome(product);
+        NavigationManager.NavigateTo("/CartConfirm", forceLoad: true);
+    }
+
+    private void OnSortChanged(ChangeEventArgs e)
+    {
+        sortOption = e.Value?.ToString() ?? "none";
+        FilterProducts();
+    }
+
+    private void ClearFilter()
+    {
+        selectedCategoryId = null;
+        searchTerm = string.Empty;
+        sortOption = "none";
+        products = allProducts?.ToList();
+        StateHasChanged();
+    }
+
+    private void FilterProducts()
+    {
+        var filtered = allProducts?
+            .Where(p => p.QuantityInStock > 0) ?? Enumerable.Empty<Product>();
+
+        if (selectedCategoryId.HasValue)
+            filtered = filtered.Where(p => p.CategoryId == selectedCategoryId);
+
+        if (!string.IsNullOrWhiteSpace(searchTerm))
+            filtered = filtered.Where(p =>
+                p.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+
+        filtered = sortOption switch
+        {
+            "price-asc" => filtered.OrderBy(p => p.RetailPrice),
+            "price-desc" => filtered.OrderByDescending(p => p.RetailPrice),
+            "name-asc" => filtered.OrderBy(p => p.Name),
+            "name-desc" => filtered.OrderByDescending(p => p.Name),
+            _ => filtered
+        };
+
+        products = filtered.ToList();
+    }
+
+    private void SelectCategory(int? categoryId)
+    {
+        selectedCategoryId = categoryId;
+        FilterProducts();
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        searchTerm = e.Value?.ToString() ?? string.Empty;
+
+        debounceTimer?.Dispose();
+        debounceTimer = new System.Timers.Timer(400) { AutoReset = false };
+        debounceTimer.Elapsed += async (_, __) =>
+        {
+            await InvokeAsync(FilterProducts);
+            await InvokeAsync(StateHasChanged);
+        };
+        debounceTimer.Start();
+    }
+
+    private void ShowQuickDetails(Product product)
+    {
+        NavigationManager.NavigateTo($"/products/details/{product.ProductId}");
+    }
+
+    public void Dispose()
+    {
+        DarkModeService.OnChange -= StateHasChanged;
+        CartState.OnChange -= async () => await InvokeAsync(StateHasChanged);
+        debounceTimer?.Dispose();
+    }
+}

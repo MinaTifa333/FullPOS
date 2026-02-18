@@ -1,0 +1,198 @@
+﻿@page "/dashboard/purchases"
+@using FullPos.Services
+@using FullPos.Services.DTO
+@inject PurchaseInvoiceService PurchaseService
+@inject OutletService OutletService
+@rendermode InteractiveServer
+
+<RadzenText TextStyle="TextStyle.H4" Class="my-4">لوحة تحكم المشتريات</RadzenText>
+
+<!-- Filters -->
+<RadzenCard Style="padding:20px;margin-bottom:20px;">
+    <RadzenStack Orientation="Radzen.Orientation.Horizontal" Gap="1rem" Wrap="FlexWrap.Wrap">
+        <RadzenLabel Text="الفرع:" />
+        <RadzenDropDown Data="@outlets"
+                        TextProperty="Name"
+                        ValueProperty="OutletId"
+                        @bind-Value="selectedOutlet"
+                        Placeholder="كل الفروع"
+                        Style="width:250px" />
+
+        <RadzenLabel Text="الفترة:" />
+        <RadzenDropDown Data="@periods"
+                        @bind-Value="selectedPeriod"
+                        Style="width:200px" />
+
+        @if (selectedPeriod == "Month")
+        {
+            <RadzenDatePicker @bind-Value="selectedMonth"
+                              DateFormat="MM/yyyy"
+                              ShowTime="false"
+                              Style="width:180px;" />
+        }
+
+        @if (selectedPeriod == "Year")
+        {
+            <RadzenNumeric @bind-Value="selectedYear"
+                           Style="width:150px;"
+                           Min="2000"
+                           Max="2100" />
+        }
+
+        <RadzenButton Text="تحديث"
+                      Icon="refresh"
+                      Click="@LoadData"
+                      IsBusy="@isLoading" />
+    </RadzenStack>
+</RadzenCard>
+
+@if (isLoading)
+{
+    <RadzenProgressBar Mode="ProgressBarMode.Indeterminate" />
+}
+
+<!-- KPIs -->
+<RadzenRow Gap="1.5rem">
+    <RadzenColumn SizeMD="4">
+        <RadzenCard Class="text-center">
+            <RadzenIcon Icon="shopping_cart" Style="font-size:40px;color:#E53935" />
+            <RadzenText>إجمالي المشتريات</RadzenText>
+            <RadzenText TextStyle="TextStyle.H4">@kpi.TotalPurchases.ToString("N0")</RadzenText>
+        </RadzenCard>
+    </RadzenColumn>
+
+    <RadzenColumn SizeMD="4">
+        <RadzenCard Class="text-center">
+            <RadzenIcon Icon="receipt" Style="font-size:40px;color:#1E88E5" />
+            <RadzenText>عدد فواتير الشراء</RadzenText>
+            <RadzenText TextStyle="TextStyle.H4">@kpi.InvoiceCount</RadzenText>
+        </RadzenCard>
+    </RadzenColumn>
+
+    <RadzenColumn SizeMD="4">
+        <RadzenCard Class="text-center">
+            <RadzenIcon Icon="calculate" Style="font-size:40px;color:#8E24AA" />
+            <RadzenText>متوسط الفاتورة</RadzenText>
+            <RadzenText TextStyle="TextStyle.H4">@kpi.AvgInvoice.ToString("N0")</RadzenText>
+        </RadzenCard>
+    </RadzenColumn>
+</RadzenRow>
+
+<br />
+
+<!-- Daily Purchases Chart -->
+<RadzenCard Style="margin-bottom:20px;">
+    <RadzenText TextStyle="TextStyle.Subtitle1" Class="px-4 pt-3">المشتريات اليومية</RadzenText>
+    <RadzenChart Style="height:400px;">
+        <RadzenColumnSeries Data="@dailyPurchases"
+                            CategoryProperty="Label"
+                            ValueProperty="Total"
+                            Title="المشتريات" Fill="#1E88E5" />
+        <RadzenCategoryAxis Padding="30" Formatter="@FormatDateLabel" />
+        <RadzenValueAxis Formatter="@FormatAsCurrency">
+            <RadzenGridLines Visible="true" />
+        </RadzenValueAxis>
+        <RadzenLegend Position="LegendPosition.Bottom" />
+        <RadzenTooltip />
+    </RadzenChart>
+</RadzenCard>
+
+<br />
+
+<!-- Purchases by Supplier -->
+<RadzenCard Style="margin-bottom:20px;">
+    <RadzenText TextStyle="TextStyle.Subtitle1" Class="px-4 pt-3">المشتريات حسب المورد</RadzenText>
+    <RadzenDataGrid Data="@supplierPurchases" AllowPaging="true" PageSize="10" Style="margin:20px;">
+        <Columns>
+            <RadzenDataGridColumn Property="SupplierName" Title="المورد" />
+            <RadzenDataGridColumn Property="TotalPurchases" Title="إجمالي المشتريات" TextAlign="TextAlign.End">
+                <Template Context="d"><strong>@d.TotalPurchases.ToString("N0")</strong></Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+<br />
+
+<!-- Purchases by Outlet -->
+<RadzenCard>
+    <RadzenText TextStyle="TextStyle.Subtitle1" Class="px-4 pt-3">المشتريات حسب الفرع</RadzenText>
+    <RadzenDataGrid Data="@outletPurchases" AllowPaging="true" PageSize="10" Style="margin:20px;">
+        <Columns>
+            <RadzenDataGridColumn Property="OutletName" Title="الفرع" />
+            <RadzenDataGridColumn Property="TotalPurchases" Title="إجمالي المشتريات" TextAlign="TextAlign.End">
+                <Template Context="d"><strong>@d.TotalPurchases.ToString("N0")</strong></Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+</RadzenCard>
+
+@code {
+    List<Outlet> outlets = new();
+    int? selectedOutlet;
+    List<string> periods = new() { "Today", "7Days", "30Days", "Month", "Year" };
+    string selectedPeriod = "Today";
+
+    DateTime selectedMonth = DateTime.Today;
+    int selectedYear = DateTime.Today.Year;
+
+    PurchaseKpiDto kpi = new();
+    List<PurchaseChartDto> dailyPurchases = new();
+    List<SupplierPurchaseDto> supplierPurchases = new();
+    List<OutletPurchaseDto> outletPurchases = new();
+
+    bool isLoading = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        outlets = await OutletService.GetAllOutletAsync();
+        await LoadData();
+    }
+
+    async Task LoadData()
+    {
+        isLoading = true;
+        StateHasChanged();
+
+        DateTime from = selectedPeriod switch
+        {
+            "Today" => DateTime.Today,
+            "7Days" => DateTime.Today.AddDays(-6),
+            "30Days" => DateTime.Today.AddDays(-29),
+            "Month" => new DateTime(selectedMonth.Year, selectedMonth.Month, 1),
+            "Year" => new DateTime(selectedYear, 1, 1),
+            _ => DateTime.Today
+        };
+
+        DateTime to = selectedPeriod switch
+        {
+            "Today" => DateTime.Now,
+            "7Days" => DateTime.Now,
+            "30Days" => DateTime.Now,
+            "Month" => from.AddMonths(1).AddSeconds(-1),
+            "Year" => from.AddYears(1).AddSeconds(-1),
+            _ => DateTime.Now
+        };
+
+        kpi = await PurchaseService.GetPurchaseKpiAsync(from, to, selectedOutlet);
+        dailyPurchases = await PurchaseService.GetDailyPurchasesAsync(from, to, selectedOutlet);
+        supplierPurchases = await PurchaseService.GetPurchasesBySupplierAsync(from, to, selectedOutlet);
+        outletPurchases = await PurchaseService.GetPurchasesByOutletAsync(from, to, selectedOutlet);
+
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    string FormatAsCurrency(object value)
+    {
+        if (value is decimal dec) return dec.ToString("N0");
+        if (value is double d) return d.ToString("N0");
+        return value?.ToString() ?? "0";
+    }
+
+    string FormatDateLabel(object value)
+    {
+        if (value is DateTime dt) return dt.ToString("dd/MM");
+        return value?.ToString() ?? "";
+    }
+}

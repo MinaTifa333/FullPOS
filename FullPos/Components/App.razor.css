@@ -1,0 +1,45 @@
+﻿
+    /* Define A4 dimensions for preview */
+    .max-w-a4
+
+{
+    width: 210mm; /* A4 width */
+    min-height: 297mm; /* A4 height */
+}
+
+/* Set default font to Inter if not already set by Tailwind or global styles */
+/* Note: If Jost is your primary font, you might want to adjust this or remove if redundant */
+body {
+    font-family: 'Inter', sans-serif;
+}
+
+/* Styles for printing */
+@media print {
+    body {
+        margin: 0;
+        padding: 0;
+        /* Adjust font size for print if necessary */
+        font-size: 10pt;
+    }
+
+    /* Hide elements not needed for printing (like the input and print button) */
+    .flex.flex-col.items-center.justify-center.mt-8 {
+        display: none;
+    }
+
+    /* Ensure the print area takes full width */
+    #print-area {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+        border: none; /* Remove border for print */
+        page-break-after: always; /* Ensure each document prints on a new page if multiple */
+    }
+
+    /* Ensure content fits within A4 page */
+    .print-area > div {
+        padding: 1cm; /* Adjust padding for print margins */
+    }
+}
+

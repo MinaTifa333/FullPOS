@@ -1,0 +1,311 @@
+﻿@implements IDisposable
+@rendermode InteractiveServer
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthStateProvider
+@inject RoleService RoleService
+@using System.Security.Claims
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject IShopInfoService ShopInfoService
+
+<!-- زر الهمبرجر (يظهر فقط على الموبايل وعندما يكون الـ sidebar مغلقًا) -->
+@if (!isSidebarVisible)
+{
+    <button dir="rtl" class="btn btn-dark d-md-none position-fixed top-0 end-0 m-2 shadow"
+            style="z-index: 1050;"
+            @onclick="ToggleSidebar">
+        <i class="bi bi-list fs-3"></i>
+    </button>
+}
+
+<!-- Overlay شفاف لإغلاق الـ sidebar عند النقر خارجه (موبايل فقط) -->
+@if (isSidebarVisible)
+{
+    <div class="position-fixed top-0 start-0 w-100 h-100 bg-dark bg-opacity-50"
+         style="z-index: 1040;"
+         @onclick="ToggleSidebar">
+    </div>
+}
+
+<!-- الـ Sidebar الرئيسي -->
+<div class="@sidebarClass" style="@sidebarStyle" dir="rtl">
+    <!-- ✅ Logo + Branch name -->
+    <div class="navbar navbar-dark bg-dark px-3 py-2 border-bottom border-secondary fs-5 d-flex align-items-center">
+        @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+        {
+            <img src="@shopInfo.LogoPath" alt="شعار المنشأة " class="rounded shadow-sm"
+                 style="height: 40px; object-fit:contain;" />
+        }
+        else
+        {
+            <div style="height:40px; display:flex; align-items:center; justify-content:center; border-radius:8px; margin-bottom:10px;">
+                <img src="/images/logo/salesboxlogo.png" alt="Logo" style="height: 40px;" />
+            </div>
+        }
+        @if (!string.IsNullOrEmpty(shopInfo.Name))
+        {
+            <p style="margin:5px 0; font-weight:bold; font-size:1.1rem;">@shopInfo.Name</p>
+        }
+        else
+        {
+            <p style="margin:5px 0; font-weight:bold; font-size:1.1rem;">SalesBox</p>
+        }
+    </div>
+
+    <div class="flex-grow-1" style="overflow-y: auto; padding-bottom: 1rem;">
+        <RadzenPanelMenu Class="text-white fs-6" Style="background-color: transparent;">
+            <RadzenPanelMenuItem Text="الرئيسية" Path="/" Icon="dashboard" />
+            @if (isAdmin || CanManageRoles || CanAssignRoles || CanViewshopInfo || CanViewOutlets)
+            {
+                <RadzenPanelMenuItem Text=" الإعدادات الأساسية" Icon="settings">
+                    @if (CanViewshopInfo)
+                    {
+                        <RadzenPanelMenuItem Text="بيانات المنشأة" Path="shop-info" Icon="business" />
+                    }
+                    @if (CanViewOutlets)
+                    {
+                        <RadzenPanelMenuItem Text="الفروع" Path="Outlet" Icon="store" />
+                    }
+                    @if (isAdmin || CanManageRoles)
+                    {
+                        <RadzenPanelMenuItem Text="إدارة الأدوار" Path="admin/user-roles" Icon="admin_panel_settings" />
+                    }
+                    @if (isAdmin || CanAssignRoles)
+                    {
+                        <RadzenPanelMenuItem Text="تعيين الأدوار" Path="users" Icon="group_add" />
+                    }
+                </RadzenPanelMenuItem>
+            }
+            @if (isAdmin || CanViewCategories || CanViewProducts || CanViewstocktransfers)
+            {
+                <RadzenPanelMenuItem Text=" المنتجات" Icon="settings">
+                    @if (CanViewCategories)
+                    {
+                        <RadzenPanelMenuItem Text="الأصناف" Path="Category" Icon="category" />
+                    }
+                    @if (CanViewProducts)
+                    {
+                        <RadzenPanelMenuItem Text="المنتجات" Path="products" Icon="inventory_2" />
+                    }
+                    @if (CanViewstocktransfers)
+                    {
+                        <RadzenPanelMenuItem Text="نقل الكميات بين الفروع" Path="stock-transfer" Icon="inventory_2" />
+                    }
+                </RadzenPanelMenuItem>
+            }
+
+            @if (CanViewsuppliers)
+            {
+                <RadzenPanelMenuItem Text="الموردين" Path="suppliers" Icon="people_alt" />
+            }
+            @if (CanViewCustomers)
+            {
+                <RadzenPanelMenuItem Text="العملاء" Path="Customer" Icon="people_alt" />
+            }
+
+            @if (CanViewInvoices || CanViewpurchaseinvoices)
+            {
+                <RadzenPanelMenuItem Text="الفواتير" Icon="receipt_long">
+                    @if (CanViewInvoices)
+                    {
+                        <RadzenPanelMenuItem Text="فاتورة جديدة" Path="invoice" Icon="receipt_long" />
+                    }
+                    @if (CanViewInvoices)
+                    {
+                        <RadzenPanelMenuItem Text="الفواتير" Path="invoices" Icon="description" />
+                    }
+                    @if (CanViewpurchaseinvoices)
+                    {
+                        <RadzenPanelMenuItem Text="فاتورة شراء" Path="purchase-invoices" Icon="receipt_long" />
+                    }
+                </RadzenPanelMenuItem>
+            }
+            @if (CanViewChecks)
+            {
+                <RadzenPanelMenuItem Text="الشيكات" Path="checks" Icon="request_quote" />
+            }
+            @if (isCustomer || CanViewOnlineOrders || CanManageOnlineOrders)
+            {
+                <RadzenPanelMenuItem Text="الطلبات" Icon="assignment">
+                    @if (isCustomer || CanViewOnlineOrders)
+                    {
+                        <RadzenPanelMenuItem Text="طلباتي" Path="OnlineOrders" Icon="assignment" />
+                    }
+                    @if (CanManageOnlineOrders)
+                    {
+                        <RadzenPanelMenuItem Text="إدارة الطلبات" Path="ManageOnlineOrders" Icon="fact_check" />
+                    }
+                </RadzenPanelMenuItem>
+            }
+
+            @if (CanViewReports)
+            {
+                <RadzenPanelMenuItem Text="التقارير" Icon="analytics">
+                    @if (CanUnaidchecks)
+                    {
+                        <RadzenPanelMenuItem Text="تقرير الشيكات" Path="unpaid-checks" Icon="account_balance" />
+                    }
+                    @if (CanCustomerreports)
+                    {
+                        <RadzenPanelMenuItem Text="تقرير العملاء" Path="customer-reports" Icon="insights" />
+                    }
+                    @if (customerinvoicereport)
+                    {
+                        <RadzenPanelMenuItem Text="تقرير فواتير العملاء" Path="customer-invoice-report" Icon="insights" />
+                        <RadzenPanelMenuItem Text="لوحة تحكم المبيعات" Path="dashboard/sales" Icon="dashboard" />
+                        <RadzenPanelMenuItem Text="لوحة تحكم المشتريات" Path="dashboard/purchases" Icon="dashboard" />
+                    }
+                    @if (reportProducts)
+                    {
+                        <RadzenPanelMenuItem Text="تقرير المنتجات" Path="Report-Products" Icon="inventory_2" />
+                    }
+                </RadzenPanelMenuItem>
+            }
+
+            <RadzenPanelMenuItem Text="عن المطور" Path="about" Icon="person" />
+        </RadzenPanelMenu>
+    </div>
+
+    <!-- ✅ Footer + logout -->
+    <div class="border-top border-secondary p-3 small fs-6">
+        <AuthorizeView>
+            <Authorized>
+                <div class="mb-2">
+                    <a href="/my-profile" class="text-decoration-none">
+                        مرحبًا، @context.User.Identity?.Name
+                    </a>
+                </div>
+                <form action="Account/Logout" method="post">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                    <button type="submit" class="btn btn-outline-light btn-sm w-100">
+                        <i class="bi bi-box-arrow-left"></i> تسجيل الخروج
+                    </button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <NavLink class="btn btn-outline-light btn-sm w-100 mb-2" href="Account/Login">
+                    <i class="bi bi-box-arrow-in-right"></i> تسجيل الدخول
+                </NavLink>
+                <NavLink class="btn btn-outline-light btn-sm w-100" href="Account/Register">
+                    <i class="bi bi-person-plus"></i> تسجيل حساب
+                </NavLink>
+            </NotAuthorized>
+        </AuthorizeView>
+    </div>
+</div>
+
+@code {
+    private string? currentUrl;
+    private bool isSidebarVisible = false;
+    private bool isAdmin;
+    private bool isCustomer;
+    private Outlet? userOutlet;
+    private ShopInfo shopInfo = new();
+
+    // فصل الكلاس والستايل لتحكم أفضل
+    private string sidebarClass =>
+        isSidebarVisible
+            ? "d-flex flex-column bg-dark text-white no-print position-fixed top-0 end-0 shadow-lg"
+            : "d-none d-md-flex flex-column bg-dark text-white no-print position-fixed top-0 end-0 shadow-lg";
+
+    private string sidebarStyle =>
+        "z-index: 1050; height: 100vh; width: 260px; font-size: 1rem; overflow: hidden; transition: all 0.3s ease;";
+
+    // ✅ صلاحيات المستخدم
+    private bool CanViewDashboard, CanViewOutlets, CanViewCustomers, CanViewCategories,
+        CanViewProducts, CanViewInvoices, CanViewChecks, CanManageRoles,
+        CanAssignRoles, CanViewOnlineOrders, CanManageOnlineOrders, CanViewReports,
+        CanUnaidchecks, CanCustomerreports, customerinvoicereport, reportProducts,
+        CanViewsuppliers, CanViewpurchaseinvoices, CanViewshopInfo, CanViewstocktransfers;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // جلب بيانات المحل (مرة واحدة فقط)
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+
+        currentUrl = NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+        NavigationManager.LocationChanged += OnLocationChanged;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        // ✅ إذا المستخدم غير مسجل دخول لا تعمل أي استعلامات
+        if (user?.Identity?.IsAuthenticated != true)
+            return;
+
+        // ✅ الحصول على الـ UserId من Claims
+        var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (string.IsNullOrWhiteSpace(userId))
+            return;
+
+        using var db = await DbFactory.CreateDbContextAsync();
+
+        // ✅ جلب Outlet بشكل آمن
+        userOutlet = await db.UserOutlets
+            .AsNoTracking()
+            .Where(uo => uo.UserId == userId)
+            .Include(uo => uo.Outlet)
+            .Select(uo => uo.Outlet)
+            .FirstOrDefaultAsync();
+
+        // ✅ تحميل الصلاحيات
+        var roles = user.Claims
+            .Where(c => c.Type == ClaimTypes.Role)
+            .Select(c => c.Value)
+            .ToList();
+
+        var permissions = new HashSet<string>();
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            if (perms != null)
+                foreach (var p in perms) permissions.Add(p);
+        }
+
+        isAdmin = roles.Contains("Admin");
+        isCustomer = roles.Contains("Customer");
+
+        CanViewOutlets = permissions.Contains("Permissions.outlets.View");
+        CanViewCustomers = permissions.Contains("Permissions.customers.View");
+        CanViewCategories = permissions.Contains("Permissions.categories.View");
+        CanViewProducts = permissions.Contains("Permissions.products.View");
+        CanViewInvoices = permissions.Contains("Permissions.invoice.View");
+        CanViewChecks = permissions.Contains("Permissions.checks.View");
+        CanManageRoles = permissions.Contains("Permissions.roles.Manage");
+        CanAssignRoles = permissions.Contains("Permissions.users.AssignRoles");
+        CanViewOnlineOrders = permissions.Contains("Permissions.onlineOrders.View");
+        CanManageOnlineOrders = permissions.Contains("Permissions.onlineOrdersManage.View");
+        CanUnaidchecks = permissions.Contains("Permissions.unpaidchecks.View");
+        CanCustomerreports = permissions.Contains("Permissions.CanViewReports.customerreports.View");
+        customerinvoicereport = permissions.Contains("Permissions.CanViewReports.customerInvoiceReport.View");
+        reportProducts = permissions.Contains("Permissions.CanViewReports.reportProducts.View");
+        CanViewReports = permissions.Contains("Permissions.CanViewReports.View");
+        CanViewsuppliers = permissions.Contains("Permissions.suppliers.View");
+        CanViewpurchaseinvoices = permissions.Contains("Permissions.purchaseinvoices.View");
+        CanViewshopInfo = permissions.Contains("Permissions.shopInfo.View");
+        CanViewstocktransfers = permissions.Contains("Permissions.stocktransfers.View");
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        currentUrl = NavigationManager.ToBaseRelativePath(e.Location);
+        isSidebarVisible = false; // إغلاق الـ sidebar عند تغيير الصفحة
+        StateHasChanged();
+    }
+
+    private void ToggleSidebar()
+    {
+        isSidebarVisible = !isSidebarVisible;
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+}

@@ -1,0 +1,69 @@
+﻿@using FullPos.Models
+@using FullPos.Services
+@inject SupplierService SupplierService
+@inject DialogService DialogService
+
+<RadzenCard Style="padding:25px; max-width:600px; margin:auto; box-shadow:0 4px 8px rgba(0,0,0,0.1)">
+    <h3 class="text-center mb-4">تعديل بيانات المورد</h3>
+
+    <RadzenTemplateForm TItem="Supplier" Data="@supplier" Submit="@Save" dir="rtl">
+        <RadzenFieldset Text="بيانات المورد" Style="margin-bottom:15px">
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <RadzenTextBox @bind-Value="supplier.Name" Name="Name" Placeholder="الشركة" Style="width:100%" />
+                    <RadzenRequiredValidator Component="Name" Text="اسم الشركة مطلوب" Style="color:red" />
+                </div>
+                <div class="col-12 col-md-6">
+                    <RadzenTextBox @bind-Value="supplier.CompanyName" Name="CompanyName" Placeholder="المفوض" Style="width:100%" />
+                </div>
+                <div class="col-12 col-md-6">
+                    <RadzenTextBox @bind-Value="supplier.Phone" Name="Phone" Placeholder="الهاتف" Style="width:100%" />
+                </div>
+                <div class="col-12 col-md-6">
+                    <RadzenTextBox @bind-Value="supplier.Email" Name="Email" Placeholder="البريد الإلكتروني" Style="width:100%" />
+                </div>
+                <div class="col-12">
+                    <RadzenTextBox @bind-Value="supplier.Address" Name="Address" Placeholder="العنوان" Style="width:100%" />
+                </div>
+                <div class="col-12 col-md-6">
+                    <RadzenTextBox @bind-Value="supplier.TaxNumber" Name="TaxNumber" Placeholder="الرقم الضريبي" Style="width:100%" />
+                </div>
+                <div class="col-12 col-md-6 d-flex align-items-center">
+                    <RadzenCheckBox @bind-Value="supplier.IsActive" Name="IsActive" />
+                    <label class="ms-2 mb-0">نشط</label>
+                </div>
+            </div>
+        </RadzenFieldset>
+
+        <div class="mt-4 text-center">
+            <RadzenButton Text="💾 حفظ التعديل" ButtonStyle="ButtonStyle.Primary" Type="Submit" Style="width:140px; margin-right:10px" />
+            <RadzenButton Text="❌ إلغاء" ButtonStyle="ButtonStyle.Light"
+                          Click="@(()=>DialogService.Close(false))" Style="width:140px" />
+        </div>
+    </RadzenTemplateForm>
+</RadzenCard>
+
+@code {
+    [Parameter] public int SupplierId { get; set; }
+    private Supplier supplier = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var data = await SupplierService.GetByIdAsync(SupplierId);
+        if (data != null)
+            supplier = data;
+    }
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(supplier.Name))
+        {
+            await DialogService.Alert("الرجاء إدخال اسم المورد!");
+            return;
+        }
+
+        await SupplierService.UpdateAsync(supplier);
+        DialogService.Close(true);
+    }
+
+}

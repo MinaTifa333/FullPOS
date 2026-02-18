@@ -1,0 +1,376 @@
+﻿@using FullPos.Data
+@using FullPos.Services
+@inject OrderNotificationService OrderNotificationService
+@inject CheckNotificationService CheckNotificationService
+@inject Radzen.NotificationService RadzenNotify
+@inject NavigationManager Navigation
+@inject RoleService RoleService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject UserManager<ApplicationUser> UserManager
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject IJSRuntime JS
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@implements IDisposable
+
+@if (CanViewNotifications)
+{
+    <button class="btn btn-outline-light btn-sm position-relative me-3"
+            @onclick="TogglePopup"
+            @onclick:preventDefault
+            title="الإشعارات">
+        <i class="bi bi-bell fs-6"></i>
+        @if (unreadCount > 0)
+        {
+            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
+                  style="font-size: 0.7rem;">
+                @(unreadCount > 99 ? "99+" : unreadCount.ToString())
+            </span>
+        }
+    </button>
+
+    @if (showPopup)
+    {
+        <div class="notification-overlay" @onclick="ClosePopup"></div>
+        <div class="notification-dropdown shadow-lg"
+             style="position:fixed; top:70px; right:20px; width:380px; max-height:80vh; overflow-y:auto; z-index:9999; border-radius:16px; border:1px solid rgba(255,255,255,0.1);">
+            <div class="p-3 border-bottom bg-primary text-white rounded-top">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0">الإشعارات (@unreadCount)</h6>
+                    @if (unreadCount > 0)
+                    {
+                        <button class="btn btn-sm btn-link text-white p-0"
+                                @onclick="MarkAllAsRead"
+                                @onclick:stopPropagation>
+                            تحديد الكل كمقروء
+                        </button>
+                    }
+                </div>
+            </div>
+
+            @if (!recentOrders.Any() && !recentDueChecks.Any())
+            {
+                <div class="p-5 text-center text-muted">
+                    <i class="bi bi-bell-slash fs-1 mb-3 opacity-50"></i>
+                    <p>لا توجد إشعارات جديدة</p>
+                </div>
+            }
+            else
+            {
+                <!-- إشعارات الشيكات المستحقة أولاً (أولوية أعلى) -->
+                @foreach (var checkAlert in recentDueChecks)
+                {
+                    <div class="notification-item p-3 border-bottom hover-lift cursor-pointer transition"
+                         @onclick="() => GoToChecks()"
+                         @onclick:stopPropagation>
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="flex-grow-1">
+                                <strong class="text-warning">تحذير شيكات مستحقة</strong>
+                                <div class="small text-muted mt-1">@checkAlert.Summary</div>
+                                <div class="text-danger fw-bold mt-1">@checkAlert.Detail</div>
+                            </div>
+                            <small class="text-muted text-nowrap ms-3">@checkAlert.DisplayDate</small>
+                        </div>
+                    </div>
+                }
+
+                <!-- إشعارات الطلبات الجديدة -->
+                @foreach (var order in recentOrders)
+                {
+                    <div class="notification-item p-3 border-bottom hover-lift cursor-pointer transition"
+                         @onclick="() => GoToOrders()"
+                         @onclick:stopPropagation>
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div class="flex-grow-1">
+                                <strong class="text-white">طلب #@order.OrderId</strong>
+                                <div class="small text-muted mt-1">العميل: @order.CustomerName</div>
+                                <div class="text-primary fw-bold mt-1">@order.Total ج.م</div>
+                            </div>
+                            <small class="text-muted text-nowrap ms-3">@order.Date</small>
+                        </div>
+                    </div>
+                }
+            }
+
+            <div class="p-3 text-center border-top">
+                <button class="btn btn-primary w-100"
+                        @onclick="GoToOrders"
+                        @onclick:stopPropagation
+                        style="@(recentDueChecks.Any() ? "margin-bottom:8px;" : "")">
+                    <i class="bi bi-list-ul me-2"></i>
+                    عرض جميع الطلبات
+                </button>
+                @if (recentDueChecks.Any())
+                {
+                    <button class="btn btn-warning w-100"
+                            @onclick="GoToChecks"
+                            @onclick:stopPropagation>
+                        <i class="bi bi-receipt me-2"></i>
+                        عرض الشيكات المستحقة
+                    </button>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private int unreadCount = 0;
+    private bool showPopup = false;
+    private bool CanViewNotifications = false;
+
+    private List<NewOrderNotification> recentOrders = new();
+    private List<DueCheckNotification> recentDueChecks = new();
+
+    private ApplicationUser? currentUser;
+    private int lastSeenOrderId = 0;
+    private DateTime lastSeenDueCheckAlert = DateTime.MinValue;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        var userPrincipal = authState.User;
+
+        if (userPrincipal.Identity?.IsAuthenticated == true)
+        {
+            var userRoles = userPrincipal.Claims
+                .Where(c => c.Type == ClaimTypes.Role)
+                .Select(c => c.Value)
+                .ToList();
+
+            var allPermissions = new List<string>();
+            foreach (var role in userRoles)
+            {
+                var perms = await RoleService.GetPermissionsByRoleAsync(role);
+                allPermissions.AddRange(perms);
+            }
+
+            allPermissions = allPermissions.Distinct().ToList();
+
+            bool canManageOrders = allPermissions.Any(p => p == "Permissions.onlineOrdersManage.View" || p == "Permissions.onlineOrdersManage.Edit");
+            bool canViewChecks = allPermissions.Contains("Permissions.checks.View");
+
+            CanViewNotifications = canManageOrders || canViewChecks;
+
+            if (CanViewNotifications)
+            {
+                currentUser = await UserManager.GetUserAsync(userPrincipal);
+                lastSeenOrderId = currentUser?.LastSeenOnlineOrderId ?? 0;
+                lastSeenDueCheckAlert = currentUser?.LastSeenDueCheckAlert ?? DateTime.MinValue;
+
+                // اشتراك في إشعارات الطلبات
+                if (canManageOrders)
+                {
+                    OrderNotificationService.OnNewOrder += HandleNewOrder;
+                    await LoadRecentOrdersAsync();
+                }
+
+                // اشتراك في إشعارات الشيكات
+                if (canViewChecks)
+                {
+                    CheckNotificationService.OnDueCheck += HandleDueCheck;
+                    // لا نحتاج تحميل تاريخي هنا لأن التنبيهات تأتي في الوقت الفعلي فقط
+                }
+            }
+        }
+    }
+
+    private async Task LoadRecentOrdersAsync()
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var latestOrders = await db.OnlineOrders
+                .Include(o => o.Customer)
+                .OrderByDescending(o => o.OnlineOrderId)
+                .Take(20)
+                .Select(o => new NewOrderNotification
+                {
+                    OrderId = o.OnlineOrderId,
+                    CustomerName = o.Customer != null ? o.Customer.Name : "عميل",
+                    Total = o.TotalAmount,
+                    Date = o.OrderDate.ToString("yyyy/MM/dd HH:mm")
+                })
+                .ToListAsync();
+
+            recentOrders = latestOrders;
+
+            if (recentOrders.Any())
+            {
+                unreadCount += recentOrders.Count(o => o.OrderId > lastSeenOrderId);
+            }
+
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading orders: {ex.Message}");
+        }
+    }
+
+    private async void HandleNewOrder(NewOrderNotification notification)
+    {
+        recentOrders.Insert(0, notification); // الأحدث في الأعلى
+
+        if (recentOrders.Count > 20)
+        {
+            recentOrders.RemoveAt(recentOrders.Count - 1);
+        }
+
+        if (notification.OrderId > lastSeenOrderId)
+        {
+            unreadCount++;
+            lastSeenOrderId = notification.OrderId;
+
+            if (currentUser != null)
+            {
+                currentUser.LastSeenOnlineOrderId = lastSeenOrderId;
+                await UserManager.UpdateAsync(currentUser);
+            }
+
+            await PlayNotificationSound();
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Info,
+                Summary = "طلب جديد!",
+                Detail = $"طلب رقم #{notification.OrderId} من {notification.CustomerName} - {notification.Total} ج.م",
+                Duration = 10000
+            });
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async void HandleDueCheck(DueCheckNotification notification)
+    {
+        recentDueChecks.Insert(0, notification);
+
+        if (recentDueChecks.Count > 10)
+        {
+            recentDueChecks.RemoveAt(recentDueChecks.Count - 1);
+        }
+
+        if (notification.AlertDate > lastSeenDueCheckAlert)
+        {
+            unreadCount++;
+
+            await PlayNotificationSound();
+
+            RadzenNotify.Notify(new NotificationMessage
+            {
+                Severity = NotificationSeverity.Warning,
+                Summary = "شيكات مستحقة!",
+                Detail = $"{notification.DueChecksCount} شيك بإجمالي {notification.DueChecksTotal:N2} ج.م",
+                Duration = 10000
+            });
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task PlayNotificationSound()
+    {
+        await JS.InvokeVoidAsync("eval", @"
+        if (!window.notificationSound) {
+            window.notificationSound = new Audio('/audio/bell.mp3');
+            window.notificationSound.volume = 0.5;
+        }
+        window.notificationSound.currentTime = 0;
+        window.notificationSound.play().catch(e => console.log('Sound play failed:', e));
+    ");
+    }
+
+    private async Task MarkAllAsRead()
+    {
+        bool updated = false;
+
+        if (recentOrders.Any())
+        {
+            lastSeenOrderId = recentOrders.Max(o => o.OrderId);
+            updated = true;
+        }
+
+        if (recentDueChecks.Any())
+        {
+            lastSeenDueCheckAlert = recentDueChecks.Max(n => n.AlertDate);
+            updated = true;
+        }
+
+        if (updated && currentUser != null)
+        {
+            currentUser.LastSeenOnlineOrderId = lastSeenOrderId;
+            currentUser.LastSeenDueCheckAlert = lastSeenDueCheckAlert;
+            await UserManager.UpdateAsync(currentUser);
+        }
+
+        unreadCount = 0;
+        StateHasChanged();
+    }
+
+    private async Task GoToOrders()
+    {
+        await MarkAllAsRead();
+        showPopup = false;
+        Navigation.NavigateTo("/ManageOnlineOrders");
+    }
+
+    private void GoToChecks()
+    {
+        _ = MarkAllAsRead();
+        showPopup = false;
+        Navigation.NavigateTo("/checks");
+    }
+
+    private void TogglePopup()
+    {
+        showPopup = !showPopup;
+        if (showPopup)
+        {
+            _ = MarkAllAsRead();
+        }
+    }
+
+    private void ClosePopup()
+    {
+        showPopup = false;
+    }
+
+    public void Dispose()
+    {
+        OrderNotificationService.OnNewOrder -= HandleNewOrder;
+        CheckNotificationService.OnDueCheck -= HandleDueCheck;
+    }
+}
+
+<style>
+    .notification-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: transparent;
+        z-index: 9998;
+    }
+
+    .notification-dropdown {
+        background: #1a1a1a !important;
+        backdrop-filter: none !important;
+        box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+    }
+
+    .hover-lift:hover {
+        background: rgba(255,255,255,0.05);
+        transform: translateY(-2px);
+    }
+
+    .cursor-pointer {
+        cursor: pointer;
+    }
+
+    .transition {
+        transition: all 0.3s ease;
+    }
+</style>

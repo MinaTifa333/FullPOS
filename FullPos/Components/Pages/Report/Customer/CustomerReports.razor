@@ -1,0 +1,124 @@
+﻿@page "/customer-reports"
+@using FullPos.Services
+@using FullPos.Services.DTO
+@using FullPos.Services.Export
+@using System.Security.Claims
+@inject CustomerService CustomerService
+@inject ExportServiceCustomers ExportService
+@inject IJSRuntime JSRuntime
+@inject NavigationManager NavigationManager
+@inject AuthenticationStateProvider AuthProvider
+@inject RoleService RoleService
+@rendermode InteractiveServer
+
+<h3 class="mb-4 text-primary"><i class="bi bi-person-lines-fill me-2"></i>تقرير العملاء</h3>
+
+@if (!CanView)
+{
+    <div class="alert alert-danger text-center">🚫 لا تملك صلاحية عرض تقارير العملاء</div>
+}
+else
+{
+    @if (reports == null)
+    {
+        <p><em>جاري التحميل...</em></p>
+    }
+    else if (!reports.Any())
+    {
+        <div class="alert alert-info">لا توجد بيانات للعملاء.</div>
+    }
+    else
+    {
+        <div class="mb-3 text-end">
+            @if (CanExport)
+            {
+                <button class="btn btn-success" @onclick="ExportToExcel">
+                    <i class="bi bi-file-earmark-excel me-1"></i> تصدير إلى Excel
+                </button>
+            }
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped text-center">
+                <thead class="table-light">
+                    <tr>
+                        <th>اسم العميل</th>
+                        <th>عدد الفواتير</th>
+                        <th>إجمالي المشتريات</th>
+                        <th>المدفوع</th>
+                        <th>المتبقي</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in reports)
+                    {
+                        <tr>
+                            <td>@c.Name</td>
+                            <td>@c.InvoiceCount</td>
+                            <td>@c.TotalPurchases.ToString("N2")</td>
+                            <td>@c.TotalPaid.ToString("N2")</td>
+                            <td>@c.RemainingAmount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private List<CustomerReportDto>? reports;
+    private bool CanView = false;
+    private bool CanExport = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        var roles = user.Claims
+                        .Where(c => c.Type == ClaimTypes.Role)
+                        .Select(c => c.Value)
+                        .ToList();
+
+        var allPermissions = new List<string>();
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.CanViewReports.customerreports.View");
+        CanExport = permissions.Contains("Permissions.CanViewReports.customerreports.Export");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        reports = await CustomerService.GetCustomerPurchaseReportsAsync();
+    }
+
+    private async Task ExportToExcel()
+    {
+        if (!CanExport || reports == null) return;
+
+        var bytes = ExportService.ExportCustomerReportToExcel(reports, "admin@system.com");
+        var fileName = $"تقرير_العملاء_{DateTime.Now:yyyyMMddHHmmss}.xlsx";
+        await JSRuntime.InvokeVoidAsync("saveAsFile", fileName, Convert.ToBase64String(bytes));
+    }
+}
+
+<script>
+    window.saveAsFile = function (filename, base64) {
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64," + base64;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+</script>

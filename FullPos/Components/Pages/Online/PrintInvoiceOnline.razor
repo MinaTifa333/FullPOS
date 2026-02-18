@@ -1,0 +1,307 @@
+﻿@page "/print-invoice-Online/{OrderId:int}"
+@inject IDbContextFactory<ApplicationDbContext> DbFactory
+@inject NavigationManager NavigationManager
+@using FullPos.Data
+@using FullPos.Models
+@using FullPos.Services
+@using Microsoft.EntityFrameworkCore
+@rendermode InteractiveServer
+@inject IShopInfoService ShopInfoService
+
+<div class="invoice-container container my-5 p-4" dir="rtl" style="max-width: 900px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; border:1px solid #ddd; border-radius:8px; background-color:#fff; box-shadow: 0 0 15px rgba(0,0,0,0.1);">
+    @if (order == null)
+    {
+        <div class="text-center mt-5 py-5">
+            <h4 class="text-danger">🚫 لم يتم العثور على الفاتورة</h4>
+            <p class="text-muted">رقم الطلب غير موجود أو تم حذفه</p>
+        </div>
+    }
+    else
+    {
+        <!-- رأس الفاتورة -->
+        <div class="d-flex justify-content-between align-items-center mb-4 pb-3" style="border-bottom: 3px solid #f0c14b;">
+            <div>
+                <h2 class="text-primary fw-bold mb-1">🧾 فاتورة الطلب</h2>
+                <div class="text-muted">
+                    <strong>رقم الطلب:</strong> #@order.OnlineOrderId
+                    <span class="mx-2">•</span>
+                    <strong>التاريخ:</strong> @order.OrderDate.ToString("yyyy/MM/dd   HH:mm")
+                </div>
+            </div>
+
+            <div class="text-end">
+                @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                {
+                    <img src="@shopInfo.LogoPath" alt="شعار المتجر" style="max-height:90px; max-width:220px; object-fit:contain;" />
+                }
+                <h4 class="mt-2 mb-1 fw-bold">@shopInfo.Name</h4>
+                @if (!string.IsNullOrEmpty(shopInfo.Phone))
+                {
+                    <div>📞 @shopInfo.Phone</div>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Email))
+                {
+                    <div>✉️ @shopInfo.Email</div>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Address))
+                {
+                    <div>📍 @shopInfo.Address</div>
+                }
+            </div>
+        </div>
+
+        <!-- بيانات العميل والطلب -->
+        <div class="row mb-4 g-4">
+            <div class="col-md-6">
+                <div class="card border-0 bg-light h-100">
+                    <div class="card-body">
+                        <h6 class="fw-bold mb-3 text-primary">معلومات العميل</h6>
+                        <div class="mb-2"><strong>الاسم:</strong> @(order.Customer?.Name ?? "غير مسجل")</div>
+                        <div class="mb-2"><strong>الهاتف:</strong> @(order.Customer?.Phone ?? "غير مسجل")</div>
+                        <div><strong>عنوان التوصيل:</strong><br />@order.DeliveryAddress</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card border-0 bg-light h-100">
+                    <div class="card-body">
+  
+                            @if (!string.IsNullOrWhiteSpace(order?.PaymentMethod))
+                            {
+                                    <h5 class="fw-bold mb-3 text-primary">معلومات الدفع</h5>
+        
+                                    <div class="p-3 bg-light rounded border">
+                                        <div class="mb-3">
+                                            <strong>طريقة الدفع:</strong> 
+                                            <span class="badge bg-secondary ms-2">@order.PaymentMethod</span>
+                                        </div>
+
+                                        @if (order.PaymentMethod == "محافظ كاش" || order.PaymentMethod == "انستاباي")
+                                        {
+                                            <div class="mb-3">
+                                                <strong>رقم العملية / رقم الإيصال:</strong><br />
+                                                @if (!string.IsNullOrWhiteSpace(order.TransactionReference))
+                                                {
+                                                    <span class="fs-5 fw-bold text-dark">@order.TransactionReference</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-danger">لم يتم إدخال رقم العملية</span>
+                                                }
+                                            </div>
+
+                                            @if (!string.IsNullOrWhiteSpace(order.PaymentNote))
+                                            {
+                                                <div class="mb-3">
+                                                    <strong>ملاحظات العميل:</strong><br />
+                                                    @order.PaymentNote
+                                                </div>
+                                            }
+
+                                            <div class="small text-muted mt-3">
+                                                رقم التحويل: 
+                                                @(order.PaymentMethod == "محافظ كاش" ? "01093650189" : "01201080328")
+                                            </div>
+                                        }
+                                        else if (order.PaymentMethod == "كاش")
+                                        {
+                                            <div class="text-success fw-medium">
+                                                الدفع نقدًا عند الاستلام
+                                            </div>
+                                        }
+                                    </div>
+                            }
+                        
+                        
+                        
+                        @* </div> *@
+                        <div class="mb-2">
+                            <strong>حالة الطلب:</strong>
+                            <span class="badge @GetStatusBadgeClass(order.OrderStatus)">@order.OrderStatus</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- جدول المنتجات -->
+        <h5 class="fw-bold mb-3 text-primary">تفاصيل المنتجات</h5>
+        <div class="table-responsive">
+            <table class="table table-bordered table-hover">
+                <thead class="table-dark">
+                    <tr>
+                        <th>المنتج</th>
+                        <th class="text-center" style="width:100px;">الكمية</th>
+                        <th class="text-center" style="width:130px;">سعر الوحدة</th>
+                        <th class="text-center" style="width:130px;">الإجمالي</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in order.OrderItems ?? new List<OnlineOrderItem>())
+                    {
+                        bool hasDiscount = item.OriginalUnitPrice.HasValue && item.OriginalUnitPrice > item.UnitPrice;
+                        bool hasPromotion = item.FreeItemsCount > 0;
+
+                        <tr>
+                            <td>
+                                <div class="fw-bold">@item.Product?.Name</div>
+                                <div class="small text-muted">
+                                    @if (hasDiscount)
+                                    {
+                                        <span class="badge bg-danger me-1">خصم @Math.Round((item.OriginalUnitPrice.Value - item.UnitPrice) / item.OriginalUnitPrice.Value * 100, 0)%</span>
+                                    }
+                                    @if (hasPromotion)
+                                    {
+                                        <span class="badge bg-success">+@item.FreeItemsCount هدية</span>
+                                    }
+                                </div>
+                                @if (hasPromotion && !string.IsNullOrEmpty(item.PromotionNote))
+                                {
+                                    <div class="text-success small mt-1">@item.PromotionNote</div>
+                                }
+                            </td>
+                            <td class="text-center">
+                                @if (hasPromotion)
+                                {
+                                    <div>@item.Quantity</div>
+                                    <div class="text-success small">(مطلوبة: @item.OriginalQuantity)</div>
+                                }
+                                else
+                                {
+                                    @item.Quantity
+                                }
+                            </td>
+                            <td class="text-center">
+                                @if (hasDiscount)
+                                {
+                                    <div>
+                                        <del class="text-muted small">@($"{item.OriginalUnitPrice:0.00}")</del>
+                                        <br />
+                                        @($"{item.UnitPrice:0.00}")
+                                    </div>
+                                }
+                                else
+                                {
+                                    @($"{item.UnitPrice:0.00}")
+                                }
+                            </td>
+                            <td class="text-center fw-bold">
+                                @($"{item.Quantity * item.UnitPrice:0.00}")
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot class="table-light">
+                    <tr>
+                        <td colspan="3" class="text-end fw-bold">الإجمالي الكلي:</td>
+                        <td class="text-end fw-bold fs-5 text-success">@($"{order.TotalAmount:0.00} ج.م")</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+
+        <!-- QR Code + ملاحظات -->
+        <div class="row mt-5">
+            <div class="col-md-6 text-center">
+                <p class="mb-2 fw-medium">يمكنك مراجعة الطلب إلكترونيًا بمسح الكود</p>
+                <img src="https://api.qrserver.com/v1/create-qr-code/?data=@(NavigationManager.BaseUri)OnlineOrders&size=160x160" alt="QR Code" class="img-fluid" />
+            </div>
+            <div class="col-md-6 text-end">
+                <div class="mt-4">
+                    <small class="text-muted">شكرًا لثقتك بنا!</small><br />
+                    <small class="text-muted">نتمنى لك يومًا سعيدًا وتسوقًا ممتعًا</small>
+                </div>
+            </div>
+        </div>
+
+        <!-- زر الطباعة -->
+        <div class="text-center mt-5 no-print">
+            <button class="btn btn-warning btn-lg px-5 py-3 fw-bold" onclick="window.print()">
+                🖨️ طباعة الفاتورة
+            </button>
+        </div>
+    }
+</div>
+
+<style media="print">
+    .no-print {
+        display: none !important;
+    }
+
+    .invoice-container {
+        border: none;
+        box-shadow: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        background: white !important;
+    }
+
+    <style media="print" >
+    .no-print {
+        display: none !important;
+    }
+
+    .invoice-container {
+        border: none;
+        box-shadow: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        background: white !important;
+    }
+
+    code {
+        background: #f8f9fa !important;
+        color: #212529 !important;
+        border: 1px solid #dee2e6;
+        padding: 0.4em 0.8em;
+    }
+
+    .bg-dark {
+        background: #e9ecef !important;
+    }
+
+    .text-light {
+        color: #212529 !important;
+    }
+</style>
+
+
+
+</style>
+
+@code {
+    [Parameter] public int OrderId { get; set; }
+    private OnlineOrder? order;
+    private ShopInfo shopInfo = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        order = await db.OnlineOrders
+            .Include(o => o.Customer)
+            .Include(o => o.OrderItems)
+                .ThenInclude(oi => oi.Product)
+            .FirstOrDefaultAsync(o => o.OnlineOrderId == OrderId);
+
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+    }
+
+    private string GetStatusBadgeClass(string status)
+    {
+        return status switch
+        {
+            "قيد التنفيذ" or "تم تأكيد الطلب" => "bg-primary",
+            "خرج للتسليم" => "bg-info",
+            "تم التسليم" => "bg-success",
+            "تم رفض الطلب" or "ملغي" => "bg-danger",
+            _ => "bg-secondary"
+        };
+    }
+}

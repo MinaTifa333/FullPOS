@@ -1,0 +1,11 @@
+﻿################################################################################
+# This .gitignore file was automatically created by Microsoft(R) Visual Studio.
+################################################################################
+
+.vs/
+bin/
+obj/
+*.zip
+*.rar
+firebase-debug.log
+/FullPos/FullPos.csproj

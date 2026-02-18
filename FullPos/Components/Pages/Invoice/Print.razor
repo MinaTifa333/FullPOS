@@ -1,0 +1,233 @@
+﻿@page "/invoices/print22/{InvoiceId:int}"
+@using FullPos.Models
+@using FullPos.Services
+@inject InvoiceService InvoiceService
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IShopInfoService ShopInfoService
+@rendermode InteractiveServer
+
+@code {
+    [Parameter]
+    public int InvoiceId { get; set; }
+    private Invoice? invoice;
+    private ShopInfo shopInfo = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        invoice = await InvoiceService.GetInvoiceByIdAsync(InvoiceId);
+        shopInfo = await ShopInfoService.GetShopInfoAsync();
+    }
+
+    private async Task PrintInvoice()
+    {
+        await JS.InvokeVoidAsync("confirmAndPrint");
+    }
+
+    private async Task ResetPrintWarning()
+    {
+        await JS.InvokeVoidAsync("localStorage.removeItem", "printWarningSeen");
+    }
+}
+
+@if (invoice == null)
+{
+    <p class="text-center mt-5">جارٍ تحميل الفاتورة...</p>
+}
+else
+{
+    <div class="invoice-container container my-5 p-4" dir="rtl" style="max-width: 900px; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; border:1px solid #ddd; border-radius:8px; background-color:#fff;">
+        <!-- رأس الفاتورة -->
+        <div class="d-flex justify-content-between align-items-center mb-4" style="border-bottom:2px solid #f0c14b; padding-bottom:10px;">
+            <div>
+                <h2 class="text-primary fw-bold">🧾 فاتورة مبيعات</h2>
+                <p style="margin:0;">رقم الفاتورة: <strong>@invoice.InvoiceId</strong></p>
+                <p style="margin:0;">📅 التاريخ: <strong>@invoice.InvoiceDate.ToString("yyyy/MM/dd HH:mm")</strong></p>
+                <p style="margin:0;">فرع: <strong>@invoice.Outlet.Name</strong></p>
+                <p style="margin:0;">العنوان: <strong>@invoice.Outlet.Address</strong></p>
+            </div>
+ 
+            <div class="text-end">
+                @if (!string.IsNullOrEmpty(shopInfo.LogoPath))
+                {
+                    <img src="@shopInfo.LogoPath" alt="شعار المنشأة " style="height:70px; max-width:200px; object-fit:contain;" />
+                }
+                else
+                {
+                    <div style="height:70px; display:flex; align-items:center; justify-content:center; background:#f0f0f0; border:2px dashed #ccc; border-radius:8px; margin-bottom:10px;">
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Name))
+                {
+                    <p style="margin:5px 0; font-weight:bold; font-size:1.1rem;">@shopInfo.Name</p>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Email))
+                {
+                    <p style="margin:5px 0; font-size:0.9rem;">📧 @shopInfo.Email</p>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Phone))
+                {
+                    <p style="margin:5px 0; font-size:0.9rem;">📞 @shopInfo.Phone</p>
+                }
+                @if (!string.IsNullOrEmpty(shopInfo.Address))
+                {
+                    <p style="margin:5px 0; font-size:0.9rem;">📍 @shopInfo.Address</p>
+                }
+            </div>
+        </div>
+
+        <!-- بيانات العميل والطريقة -->
+        <div class="row mb-4 align-items-center"
+             style="background:#f8f9fa; padding:15px 20px; border-radius:8px; border:1px solid #e0e0e0;"
+             dir="rtl">
+
+            <!-- بيانات العميل -->
+            <div class="col-md-8 col-12">
+                <h6 class="fw-bold mb-2 text-primary">
+                    🧾 بيانات العميل
+                </h6>
+
+                <div class="d-flex flex-column gap-1 small">
+                    <div>
+                        <strong>الاسم:</strong>
+                        <span>@(invoice.Customer?.Name ?? "عميل عام")</span>
+                    </div>
+
+                    <div>
+                        <strong>نوع البيع:</strong>
+                        <span class="badge bg-secondary">@invoice.SaleType</span>
+                    </div>
+
+                    <div>
+                        <strong>الهاتف:</strong>
+                        <span>@(invoice.Customer?.Phone ?? "غير محدد")</span>
+                    </div>
+
+                    <div>
+                        <strong>العنوان:</strong>
+                        <span>@(invoice.Customer?.Address ?? "غير محدد")</span>
+                    </div>
+       
+              
+   
+
+
+                </div>
+            </div>
+
+
+        </div>
+
+
+        <!-- جدول المنتجات -->
+        <table class="table table-bordered table-striped mt-3">
+            <thead class="table-dark text-white">
+                <tr>
+                    <th>المنتج</th>
+                    <th style="width:80px;">الكمية</th>
+                    <th>السعر</th>
+                    <th>الإجمالي</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in invoice.InvoiceItems)
+                {
+                    <tr>
+                        <td>@(item.Product?.Name ?? "منتج غير معروف")</td>
+                        <td>@item.Quantity</td>
+                        <td>@($"{item.UnitPrice:0.00} ج.م")</td>
+                        <td>@($"{item.Total:0.00} ج.م")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <!-- الملخص النهائي -->
+        <div class="row mt-4">
+            <div class="col-md-6">
+                <p><strong>الخصم:</strong> @(invoice.DiscountAmount > 0 ? $"{invoice.DiscountAmount:0.00} ج.م" : $"{invoice.DiscountPercent}%")</p>
+                <p><strong>الضريبة:</strong> @invoice.TaxPercent %</p>
+                <p><strong>الإجمالي قبل الخصم:</strong> @($"{invoice.TotalAmount:0.00} ج.م")</p>
+
+            </div>
+            <div class="col-md-6 text-end fw-bold fs-9">
+                <p><strong>الصافي:</strong> @($"{invoice.NetAmount:0.00} ج.م")</p>
+                <p><strong>المدفوع:</strong> @($"{invoice.PaidAmount:0.00} ج.م")</p>
+                <p style="color: @(invoice.RemainingAmount > 0 ? "red" : "green");"><strong>المتبقي:</strong> @($"{invoice.RemainingAmount:0.00} ج.م")</p>
+            </div>
+        </div>
+
+
+
+        <div class="footer-note text-center mt-4" style="font-size: 0.9rem; color: #777;">
+            شكراً لثقتكم بنا ♥ | للاستفسار: @(shopInfo.Phone ?? "")
+        </div>
+
+        <!-- أزرار التحكم -->
+        <div class="text-center mt-4 d-print-none">
+            <button class="btn btn-warning btn-lg mx-2" @onclick="PrintInvoice">🖨️ طباعة الفاتورة</button>
+            <button class="btn btn-outline-secondary btn-lg mx-2" @onclick="@(() => Navigation.NavigateTo("/invoices"))">⬅ عودة إلى الفواتير</button>
+            <button class="btn btn-warning btn-lg mx-2 mt-2" @onclick="ResetPrintWarning">🔄 إعادة تنبيه الطباعة</button>
+        </div>
+    </div>
+}
+
+<style media="print">
+    .d-print-none {
+        display: none !important;
+    }
+
+    .invoice-container {
+        max-width: 900px;
+        margin: auto;
+        border: none;
+        box-shadow: none;
+    }
+
+    table.table-bordered {
+        border: 1px solid #ddd;
+    }
+    .invoice-container .row.mt-4 {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+    }
+
+        .invoice-container .row.mt-4 > .col-md-6 {
+            width: 50% !important;
+            max-width: 50% !important;
+            flex: 0 0 50% !important;
+        }
+    /* محاذاة النص */
+    .invoice-container .text-end {
+        text-align: end !important;
+    }
+
+        table.table-bordered th, table.table-bordered td {
+            border: 1px solid #ddd;
+        }
+
+    body {
+        background: none;
+    }
+
+
+   
+
+</style>
+
+<script>
+    function confirmAndPrint() {
+        const alreadySeen = localStorage.getItem("printWarningSeen");
+        if (!alreadySeen) {
+            const message = "⚠️ للتأكد من طباعة الألوان والخلفيات:\n\n" +
+                            "- من فضلك فعّل خيار \"طباعة خلفيات الصفحة\" أو \"Background graphics\" في إعدادات الطابعة قبل الطباعة.\n\n" +
+                            "هل ترغب بمتابعة الطباعة الآن؟";
+            if (confirm(message)) {
+                localStorage.setItem("printWarningSeen", "true");
+                window.print();
+            }
+        } else {
+            window.print();
+        }
+    }
+</script>

@@ -1,0 +1,478 @@
+﻿@page "/admin/user-roles"
+@rendermode InteractiveServer
+@attribute [Authorize(Roles = "Admin")]
+
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using FullPos.Services
+@using Radzen
+@using Radzen.Blazor
+@inject RoleService RoleService
+@inject NavigationManager NavigationManager
+
+<div class="container mt-4" dir="rtl">
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">إدارة الأدوار</h5>
+        </div>
+
+        <div class="card-body">
+
+            <div class="input-group mb-4">
+                <input class="form-control" placeholder="اسم الدور الجديد" @bind="NewRole" />
+                <button class="btn btn-success" @onclick="ShowAddRoleModal">
+                    <i class="bi bi-plus-circle"></i> إضافة
+                </button>
+            </div>
+
+            @if (RoleList != null && RoleList.Any())
+            {
+                <ul class="list-group">
+                    @foreach (var role in RoleList)
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>@role.Name</span>
+                            <div>
+                                <button class="btn btn-outline-primary btn-sm me-1" @onclick="() => EditRolePermissions(role)">
+                                    صلاحيات
+                                </button>
+                                <button class="btn btn-outline-danger btn-sm" @onclick="() => ConfirmDelete(role)">
+                                    <i class="bi bi-trash"></i> حذف
+                                </button>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <div class="alert alert-info">لا توجد أدوار حالياً.</div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (RoleToDelete != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">تأكيد الحذف</h5>
+                    <button type="button" class="btn-close" @onclick="CancelDelete"></button>
+                </div>
+                <div class="modal-body">
+                    <p>هل أنت متأكد أنك تريد حذف الدور <strong>@RoleToDelete.Name</strong>؟</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CancelDelete">إلغاء</button>
+                    <button class="btn btn-danger" @onclick="DeleteConfirmed">نعم، حذف</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (RoleToEdit != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+
+                <div class="modal-header">
+                    <h5 class="modal-title">@((IsAddingNewRole ? "إضافة صلاحيات: " : "تعديل صلاحيات: ") + RoleToEdit.Name)</h5>
+                    <button type="button" class="btn-close" @onclick="CloseRoleModal"></button>
+                </div>
+
+                <div class="modal-body" style="max-height:70vh; overflow-y:auto;">
+                    @foreach (var group in AllPermissions.GroupBy(p => p.Split('.')[1]))
+                    {
+                        var groupKey = group.Key;
+                        var groupArabic = PermissionGroupsArabic.ContainsKey(groupKey) ? PermissionGroupsArabic[groupKey] : groupKey;
+
+                        <div class="card mb-3 shadow-sm" style="background-color:#f9f9f9;">
+                            <div class="card-header bg-light d-flex justify-content-between align-items-center">
+                                <strong>@groupArabic</strong>
+
+                                <div>
+                                    <button class="btn btn-sm btn-success me-1"
+                                            @onclick="() => SetGroupPermissions(groupKey,true)">
+                                        ✅ تفعيل الكل
+                                    </button>
+
+                                    <button class="btn btn-sm btn-warning"
+                                            @onclick="() => SetGroupPermissions(groupKey,false)">
+                                        ❌ إلغاء الكل
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="card-body">
+                                <div class="row g-2">
+                                    @foreach (var permission in group.OrderBy(p => p))
+                                    {
+                                        <div class="col-md-6 col-lg-4">
+                                            <RadzenStack AlignItems="AlignItems.Center" Orientation="Radzen.Orientation.Horizontal" Gap="0.5rem">
+                                                <RadzenLabel Text="@PermissionToArabic(permission)" />
+                                                <RadzenSwitch TValue="bool"
+                                                              Value="@(PermissionsMap.ContainsKey(permission) && PermissionsMap[permission])"
+                                                              Change="@(args => PermissionsMap[permission] = args)"
+                                                              Style="width:50px;" />
+                                            </RadzenStack>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="CloseRoleModal">إلغاء</button>
+                    <button class="btn btn-primary" @onclick="SavePermissions">حفظ</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string NewRole = string.Empty;
+    private List<IdentityRole> RoleList = new();
+    private IdentityRole? RoleToDelete;
+    private IdentityRole? RoleToEdit;
+    private bool IsAddingNewRole = false;
+    private Dictionary<string, bool> PermissionsMap = new();
+
+    private Dictionary<string, string> PermissionGroupsArabic = new()
+    {
+        { "categories", "الأصناف" },
+        { "users", "المستخدمين" },
+        { "checks", "الشيكات" },
+        { "customers", "العملاء" },
+        { "outlets", "الفروع" },
+        { "products", "المنتجات" },
+        { "onlineOrders", "الطلبات أونلاين" },
+        { "onlineOrdersManage", "إدارة الطلبات" },
+        { "unpaidchecks", "الشيكات غير المسددة" },
+        { "invoice", "فواتير المبيعات" },
+        { "purchaseInvoice", "فواتير المشتريات" },
+        { "suppliers", "الموردين" },
+        { "purchaseinvoices", "فواتير الشراء" },
+
+        { "CanViewReports", "التقارير" },
+
+
+        { "reportProducts", "تقرير المنتجات" },
+        { "shopInfo", "بيانات المنشأة" },
+        { "stocktransfers", " نقل الكميات بين الفروع" },
+
+    };
+
+    private List<string> AllPermissions = new()
+    {
+        "Permissions.categories.View",
+        "Permissions.categories.Add",
+        "Permissions.categories.Edit",
+        "Permissions.categories.Delete",
+
+
+        "Permissions.users.View",
+        "Permissions.users.Add",
+        "Permissions.users.Edit",
+        "Permissions.users.Delete",
+
+
+        "Permissions.checks.View",
+        "Permissions.checks.Add",
+        "Permissions.checks.Edit",
+        "Permissions.checks.Delete",
+
+
+        "Permissions.customers.View",
+        "Permissions.customers.Add",
+        "Permissions.customers.Edit",
+        "Permissions.customers.Delete",
+
+        "Permissions.outlets.View",
+        "Permissions.outlets.Add",
+        "Permissions.outlets.Edit",
+        "Permissions.outlets.Delete",
+
+
+        "Permissions.products.View",
+        "Permissions.products.Add",
+        "Permissions.products.Edit",
+        "Permissions.products.Delete",
+
+
+        "Permissions.onlineOrders.View",
+        "Permissions.onlineOrders.Print",
+
+
+        "Permissions.onlineOrdersManage.View",
+        "Permissions.onlineOrdersManage.Edit",
+        "Permissions.onlineOrdersManage.Print",
+
+
+        "Permissions.unpaidchecks.View",
+        "Permissions.unpaidchecks.Export",
+
+
+        "Permissions.CanViewReports.customerreports.View",
+        "Permissions.CanViewReports.customerreports.Export",
+        "Permissions.CanViewReports.customerInvoiceReport.View",
+        "Permissions.CanViewReports.customerInvoiceReport.Export",
+        "Permissions.CanViewReports.customerInvoiceReport.Print",
+
+
+        "Permissions.CanViewReports.reportProducts.View",
+        "Permissions.CanViewReports.reportProducts.Export",
+
+
+        "Permissions.invoice.View",
+        "Permissions.invoice.Add",
+        "Permissions.invoice.Edit",
+        "Permissions.invoice.Delete",
+        "Permissions.invoice.Return",
+       
+
+        "Permissions.invoice.AddPayment",
+        "Permissions.invoice.Print",
+
+
+        "Permissions.CanViewReports.View",
+
+
+        "Permissions.purchaseinvoices.View",
+        "Permissions.purchaseinvoices.Add",
+        "Permissions.purchaseinvoices.Edit",
+        "Permissions.purchaseinvoices.Delete",
+        "Permissions.purchaseinvoices.Print",
+        "Permissions.purchaseinvoices.AddPayment",
+        "Permissions.purchaseinvoices.DeletePayment",
+
+        "Permissions.suppliers.View",
+        "Permissions.suppliers.Add",
+        "Permissions.suppliers.Edit",
+        "Permissions.suppliers.Delete",
+
+        "Permissions.shopInfo.View",
+        "Permissions.shopInfo.Edit",
+
+        "Permissions.stocktransfers.View",
+        "Permissions.stocktransfers.Add",
+ 
+
+
+
+
+    };
+
+    protected override async Task OnInitializedAsync() => await LoadRoles();
+
+    private async Task LoadRoles() => RoleList = await RoleService.GetAllRolesAsync();
+
+    private void ConfirmDelete(IdentityRole role) => RoleToDelete = role;
+    private void CancelDelete() => RoleToDelete = null;
+
+    private async Task DeleteConfirmed()
+    {
+        if (RoleToDelete == null) return;
+        var result = await RoleService.DeleteRoleAsync(RoleToDelete.Id);
+        if (result.Succeeded)
+        {
+            RoleList.Remove(RoleToDelete);
+            RoleToDelete = null;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowAddRoleModal()
+    {
+        if (string.IsNullOrWhiteSpace(NewRole)) return;
+
+        RoleToEdit = new IdentityRole { Name = NewRole };
+        IsAddingNewRole = true;
+
+        // كل الصلاحيات افتراضياً False
+        PermissionsMap = AllPermissions.ToDictionary(p => p, p => false);
+
+        // في حالة كان الدور "Admin" → تفعيل كل الصلاحيات
+        if (NewRole == "Admin")
+        {
+            PermissionsMap = AllPermissions.ToDictionary(p => p, p => true);
+        }
+
+        // في حالة كان الدور "Customer" → تفعيل الصلاحيات المطلوبة افتراضياً
+        if (NewRole == "Customer")
+        {
+            var defaultCustomerPermissions = new List<string>
+        {
+            "Permissions.onlineOrders.View",
+            "Permissions.onlineOrders.Print"
+        };
+
+            foreach (var perm in defaultCustomerPermissions)
+            {
+                if (PermissionsMap.ContainsKey(perm))
+                    PermissionsMap[perm] = true;
+            }
+        }
+
+        StateHasChanged();
+    }
+
+
+    private async void EditRolePermissions(IdentityRole role)
+    {
+        RoleToEdit = role;
+        IsAddingNewRole = false;
+
+        if (role.Name == "Admin")
+            PermissionsMap = AllPermissions.ToDictionary(p => p, p => true);
+        else
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role.Name);
+            PermissionsMap = AllPermissions.ToDictionary(p => p, p => perms.Contains(p));
+        }
+
+        StateHasChanged();
+    }
+
+    private void CloseRoleModal()
+    {
+        RoleToEdit = null;
+        IsAddingNewRole = false;
+        PermissionsMap.Clear();
+    }
+
+    private async Task SavePermissions()
+    {
+        if (RoleToEdit == null) return;
+
+        var selectedPermissions = RoleToEdit.Name == "Admin"
+            ? AllPermissions.ToList()
+            : PermissionsMap.Where(p => p.Value).Select(p => p.Key).ToList();
+
+        if (IsAddingNewRole)
+        {
+            var result = await RoleService.AddRoleAsync(RoleToEdit.Name);
+            if (result.Succeeded)
+            {
+                foreach (var perm in selectedPermissions)
+                    await RoleService.AddPermissionToRoleAsync(RoleToEdit.Name, perm);
+
+                RoleList.Add(RoleToEdit);
+            }
+        }
+        else
+        {
+            await RoleService.UpdateRolePermissionsAsync(RoleToEdit.Id, selectedPermissions);
+        }
+
+        CloseRoleModal();
+        NewRole = string.Empty;
+        StateHasChanged();
+    }
+
+    private void SetGroupPermissions(string groupKey, bool value)
+    {
+        foreach (var key in PermissionsMap.Keys.Where(k => k.Contains($".{groupKey}.")))
+            PermissionsMap[key] = value;
+
+        StateHasChanged();
+    }
+
+    private string PermissionToArabic(string permission)
+    {
+        return permission switch
+        {
+            "Permissions.categories.Add" => "➕ إضافة صنف",
+            "Permissions.categories.Edit" => "✏️ تعديل صنف",
+            "Permissions.categories.Delete" => "🗑️ حذف صنف",
+            "Permissions.categories.View" => "👁️ عرض الأصناف",
+
+            "Permissions.users.View" => "👁️ عرض المستخدمين",
+            "Permissions.users.Add" => "➕ إضافة مستخدم",
+            "Permissions.users.Edit" => "✏️ تعديل مستخدم",
+            "Permissions.users.Delete" => "🗑️ حذف مستخدم",
+
+            "Permissions.checks.View" => "👁️ عرض الشيكات",
+            "Permissions.checks.Add" => "➕ إضافة شيك",
+            "Permissions.checks.Edit" => "✏️ تعديل شيك",
+            "Permissions.checks.Delete" => "🗑️ حذف شيك",
+
+            "Permissions.customers.View" => "👁️ عرض العملاء",
+            "Permissions.customers.Add" => "➕ إضافة عميل",
+            "Permissions.customers.Edit" => "✏️ تعديل عميل",
+            "Permissions.customers.Delete" => "🗑️ حذف عميل",
+
+            "Permissions.outlets.View" => "👁️ عرض الفروع",
+            "Permissions.outlets.Add" => "➕ إضافة فرع",
+            "Permissions.outlets.Edit" => "✏️ تعديل فرع",
+            "Permissions.outlets.Delete" => "🗑️ حذف فرع",
+
+            "Permissions.products.View" => "👁️ عرض المنتجات",
+            "Permissions.products.Add" => "➕ إضافة منتج",
+            "Permissions.products.Edit" => "✏️ تعديل منتج",
+            "Permissions.products.Delete" => "🗑️ حذف منتج",
+
+            "Permissions.onlineOrders.View" => "👁️ عرض الطلبات أونلاين",
+            "Permissions.onlineOrders.Print" => "🖨️ طباعة الطلب",
+
+            "Permissions.onlineOrdersManage.View" => "👁️ عرض إدارة الطلبات",
+            "Permissions.onlineOrdersManage.Edit" => "✏️ تعديل الطلب",
+            "Permissions.onlineOrdersManage.Print" => "🖨️ طباعة الطلب",
+
+
+            "Permissions.unpaidchecks.View" => "👁️ عرض الشيكات غير المسددة",
+            "Permissions.unpaidchecks.Export" => "📤 استخراج الشيكات",
+
+            "Permissions.CanViewReports.customerreports.View" => "👁️ عرض تقرير العملاء",
+            "Permissions.CanViewReports.customerreports.Export" => "📤 تصدير تقرير العملاء",
+
+            "Permissions.CanViewReports.customerInvoiceReport.View" => "👁️ عرض تقرير فواتير العملاء",
+            "Permissions.CanViewReports.customerInvoiceReport.Export" => "📤 تصدير تقرير فواتير العملاء",
+            "Permissions.CanViewReports.customerInvoiceReport.Print" => "🖨️ طباعة تقرير فواتير العملاء",
+
+            "Permissions.CanViewReports.reportProducts.View" => "👁️ عرض تقرير المنتجات",
+            "Permissions.CanViewReports.reportProducts.Export" => "📤 تصدير تقرير المنتجات",
+
+            "Permissions.invoice.View" => "👁️ عرض الفواتير",
+            "Permissions.invoice.Add" => "➕ إضافة فاتورة",
+            "Permissions.invoice.Edit" => "✏️ تعديل فاتورة",
+            "Permissions.invoice.Delete" => "🗑️ حذف فاتورة",
+            "Permissions.invoice.AddPayment" => "💰 إضافة دفعة",
+            "Permissions.invoice.Print" => "🖨️ طباعة فاتورة",
+            "Permissions.invoice.Return" => "🖨️ مرتجع فاتورة",
+
+            "Permissions.CanViewReports.View" => "📊 عرض التقارير",
+
+
+            "Permissions.suppliers.View" => "👁️ عرض الموردين",
+            "Permissions.suppliers.Add" => "➕ إضافة مورد",
+            "Permissions.suppliers.Edit" => "✏️ تعديل مورد",
+            "Permissions.suppliers.Delete" => "🗑️ حذف مورد",
+
+            "Permissions.purchaseinvoices.View" => "👁️ عرض فواتير الشراء",
+            "Permissions.purchaseinvoices.Add" => "➕ إضافة فاتورة شراء",
+            "Permissions.purchaseinvoices.Delete" => "🗑️ حذف فاتورة شراء",
+            "Permissions.purchaseinvoices.Edit" => "✏️ تعديل فاتورة شراء",
+            "Permissions.purchaseinvoices.Print" => "🖨️ طباعة فاتورة شراء",
+            "Permissions.purchaseinvoices.AddPayment" => "➕ إضافة مدفوعات ",
+            "Permissions.purchaseinvoices.DeletePayment" => "🗑️ حذف مدفوعات ",
+
+
+            "Permissions.shopInfo.View" => "👁️ عرض بيانات المنشأة",
+            "Permissions.shopInfo.Edit" => "✏️ تعديل بيانات المنشأة",
+
+            "Permissions.stocktransfers.View" => "👁️ عرض  نقل الكميات بين الفروع",
+            "Permissions.stocktransfers.Add" => "➕ إضافة  نقل الكميات بين الفروع",
+
+
+
+            _ => permission
+        };
+    }
+}

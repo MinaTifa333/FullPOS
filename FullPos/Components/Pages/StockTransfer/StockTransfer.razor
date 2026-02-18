@@ -1,0 +1,183 @@
+﻿@page "/stock-transfer"
+@using FullPos.Services
+@using FullPos.Shared
+@using FullPos.Models
+@using Microsoft.AspNetCore.Identity
+@using System.Security.Claims
+@inject ProductService ProductService
+@inject OutletService OutletService
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject RoleService RoleService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager NavigationManager
+@rendermode InteractiveServer
+
+<div class="container mt-4" dir="rtl">
+    @if (!CanView)
+    {
+        <div class="alert alert-danger text-center">🚫 لا تملك صلاحية عرض نقل الكميات بين الفروع</div>
+    }
+    else
+    {
+        <RadzenText TextStyle="TextStyle.H4" TagName="TagName.H2" Class="my-4 rz-color-primary">
+            نقل الكميات بين الفروع
+        </RadzenText>
+
+        @if (CanAdd)
+        {
+            <RadzenButton Text="نقل كمية جديد" Icon="add" Click="@OpenTransferDialog" ButtonStyle="ButtonStyle.Success" Class="mb-4" />
+        }
+
+        <!-- لوحة بحث متقدمة -->
+        <RadzenCard Class="mb-5 p-4" Style="background-color: var(--rz-surface-100); border-radius: 8px;">
+            <RadzenText TextStyle="TextStyle.Subtitle1" Class="mb-3">فلاتر البحث المتقدمة</RadzenText>
+            <RadzenStack Orientation="Radzen.Orientation.Horizontal" Wrap="FlexWrap.Wrap" Gap="1.5rem" AlignItems="AlignItems.End">
+                <div>
+                    <RadzenLabel Text="اسم المنتج" />
+                    <RadzenTextBox @bind-Value="@productSearch" Placeholder="ابحث باسم المنتج..." Style="width: 250px;" />
+                </div>
+                <div>
+                    <RadzenLabel Text="من تاريخ" />
+                    <RadzenDatePicker @bind-Value="@startDate" DateFormat="yyyy-MM-dd" Style="width: 200px;" />
+                </div>
+                <div>
+                    <RadzenLabel Text="إلى تاريخ" />
+                    <RadzenDatePicker @bind-Value="@endDate" DateFormat="yyyy-MM-dd" Style="width: 200px;" />
+                </div>
+                <div>
+                    <RadzenButton Text="تطبيق الفلاتر" Icon="filter_alt" Click="@ApplyFilters" ButtonStyle="ButtonStyle.Primary" />
+                    <RadzenButton Text="مسح الفلاتر" Icon="clear" Click="@ClearFilters" ButtonStyle="ButtonStyle.Light" Class="ml-2" />
+                </div>
+            </RadzenStack>
+        </RadzenCard>
+
+        <!-- Header مع عنوان السجل -->
+        <RadzenStack Orientation="Radzen.Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="1rem" Class="mb-4">
+            <RadzenText TextStyle="TextStyle.Subtitle1">سجل النقليات</RadzenText>
+        </RadzenStack>
+
+        <!-- DataGrid -->
+        <RadzenDataGrid @ref="logsGrid"
+                        Data="@filteredLogs"
+                        TItem="StockTransferLog"
+                        AllowPaging="true"
+                        PageSizeOptions="@(new int[] { 10, 20, 50, 100 })"
+                        ShowPagingSummary="true"
+                        AllowSorting="true"
+                        AllowMultiColumnSorting="true"
+                        FilterMode="FilterMode.Simple"
+                        PagerHorizontalAlign="HorizontalAlign.Center"
+                        Density="Density.Compact"
+                        ColumnWidth="160px"
+                        Style="border-radius: 8px; overflow: hidden; box-shadow: var(--rz-shadow-2);">
+            <Columns>
+                <RadzenDataGridColumn TItem="StockTransferLog" Property="TransferDate" Title="التاريخ" FormatString="{0:yyyy-MM-dd HH:mm}" Width="180px" TextAlign="TextAlign.Center" Sortable="true" />
+                <RadzenDataGridColumn TItem="StockTransferLog" Property="Product.Name" Title="المنتج" Sortable="true" Filterable="true" />
+                <RadzenDataGridColumn TItem="StockTransferLog" Property="FromOutlet.Name" Title="من فرع" Sortable="true" Filterable="true" />
+                <RadzenDataGridColumn TItem="StockTransferLog" Property="ToOutlet.Name" Title="إلى فرع" Sortable="true" Filterable="true" />
+                <RadzenDataGridColumn TItem="StockTransferLog" Property="Quantity" Title="الكمية" Width="120px" TextAlign="TextAlign.Center" Sortable="true" />
+                <RadzenDataGridColumn TItem="StockTransferLog" Property="Notes" Title="ملاحظات" Width="250px" />
+            </Columns>
+        </RadzenDataGrid>
+    }
+</div>
+
+@code {
+    RadzenDataGrid<StockTransferLog>? logsGrid;
+    List<StockTransferLog>? transferLogs;
+    List<StockTransferLog>? allLogs;
+
+    string productSearch = "";
+    DateTime? startDate = null;
+    DateTime? endDate = null;
+
+    bool CanView = false;
+    bool CanAdd = false;
+
+    IEnumerable<StockTransferLog> filteredLogs => allLogs?.Where(l =>
+        (string.IsNullOrEmpty(productSearch) ||
+         l.Product?.Name?.Contains(productSearch, StringComparison.OrdinalIgnoreCase) == true) &&
+        (!startDate.HasValue || l.TransferDate.Date >= startDate.Value.Date) &&
+        (!endDate.HasValue || l.TransferDate.Date <= endDate.Value.Date)
+    ) ?? Enumerable.Empty<StockTransferLog>();
+
+    List<Product>? products;
+    List<Outlet>? outlets;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        if (!user.Identity?.IsAuthenticated ?? true)
+        {
+            NavigationManager.NavigateTo("/Account/Login");
+            return;
+        }
+
+        // جلب الصلاحيات من الـ Roles
+        var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
+        var allPermissions = new List<string>();
+
+        foreach (var role in roles)
+        {
+            var perms = await RoleService.GetPermissionsByRoleAsync(role);
+            allPermissions.AddRange(perms);
+        }
+
+        var permissions = allPermissions.Distinct().ToList();
+
+        CanView = permissions.Contains("Permissions.stocktransfers.View");
+        CanAdd = permissions.Contains("Permissions.stocktransfers.Add");
+
+        if (!CanView)
+        {
+            NavigationManager.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+
+        // تحميل البيانات فقط إذا كان لديه صلاحية العرض
+        outlets = await OutletService.GetAllOutletAsync();
+        products = await ProductService.GetProductsAsync();
+        await LoadTransferLogs();
+    }
+
+    async Task LoadTransferLogs()
+    {
+        transferLogs = await ProductService.GetTransferLogsAsync();
+        allLogs = transferLogs;
+        if (logsGrid != null) await logsGrid.Reload();
+    }
+
+    void ApplyFilters()
+    {
+        if (logsGrid != null) logsGrid.Reload();
+        StateHasChanged();
+    }
+
+    void ClearFilters()
+    {
+        productSearch = "";
+        startDate = null;
+        endDate = null;
+        ApplyFilters();
+    }
+
+    async Task OpenTransferDialog()
+    {
+        var result = await DialogService.OpenAsync<TransferDialog>("نقل كمية جديدة",
+            new Dictionary<string, object>
+            {
+                { "Products", products ?? new List<Product>() },
+                { "Outlets", outlets ?? new List<Outlet>() }
+            },
+            new DialogOptions() { Width = "800px", Height = "auto", Resizable = true, Draggable = true });
+
+        if (result == true)
+        {
+            await LoadTransferLogs();
+            NotificationService.Notify(NotificationSeverity.Success, "تم النقل بنجاح!");
+        }
+    }
+}

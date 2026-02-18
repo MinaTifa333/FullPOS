@@ -1,0 +1,87 @@
+﻿<div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5);">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">🛒 سلة المشتريات</h5>
+                <button type="button" class="btn-close" @onclick="Close"></button>
+            </div>
+            <div class="modal-body">
+                @if (Cart == null || !Cart.Any())
+                {
+                    <div class="alert alert-warning text-center">السلة فارغة.</div>
+                }
+                else
+                {
+                    <table class="table table-bordered">
+                        <thead>
+                            <tr>
+                                <th>المنتج</th>
+                                <th>الكمية</th>
+                                <th>السعر</th>
+                                <th>الإجمالي</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Cart)
+                            {
+                                <tr>
+                                    <td>@item.product.Name</td>
+                                    <td>
+                                        <input type="number"
+                                               class="form-control"
+                                               style="width:80px"
+                                               min="1"
+                                               @bind="_quantities[item.product.ProductId]"
+                                               @bind:event="oninput"
+                                               @oninput="() => QuantityChanged(item.product)" />
+                                    </td>
+                                    <td>@($"{item.product.RetailPrice:0.00}")</td>
+                                    <td>@($"{item.product.RetailPrice * item.quantity:0.00}")</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-danger"
+                                                @onclick="() => OnRemove.InvokeAsync(item.product.ProductId)">
+                                            🗑️
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <p class="fw-bold text-end">الإجمالي: @($"{Cart.Sum(p => p.product.RetailPrice * p.quantity):0.00} ج.م")</p>
+                }
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" @onclick="Close">إغلاق</button>
+                <button class="btn btn-success" @onclick="OnConfirmOrder.InvokeAsync" disabled="@(!Cart.Any())">
+                    ✅ تأكيد الطلب
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+@using FullPos.Models
+
+@code {
+    [Parameter] public List<(Product product, int quantity)> Cart { get; set; } = new();
+    [Parameter] public EventCallback<(Product, int)> OnQuantityChanged { get; set; }
+    [Parameter] public EventCallback<int> OnRemove { get; set; }
+    [Parameter] public EventCallback OnConfirmOrder { get; set; }
+
+    private Dictionary<int, int> _quantities = new();
+
+    protected override void OnParametersSet()
+    {
+        _quantities = Cart.ToDictionary(c => c.product.ProductId, c => c.quantity);
+    }
+
+    private async Task QuantityChanged(Product product)
+    {
+        if (_quantities.TryGetValue(product.ProductId, out var newQty) && newQty > 0)
+        {
+            await OnQuantityChanged.InvokeAsync((product, newQty));
+        }
+    }
+
+    private void Close() => OnRemove.InvokeAsync(-1); // إشعار للإغلاق فقط
+}

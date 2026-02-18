@@ -1,0 +1,299 @@
+﻿@using FullPos.Data
+@using FullPos.Models
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.EntityFrameworkCore
+@using Radzen
+@using Radzen.Blazor
+@inject ApplicationDbContext Db
+@inject DialogService DialogService
+
+<div class="container mt-3" dir="rtl">
+    <div class="card shadow-lg border-0 rounded-4 p-4 bg-white">
+        <div class="card-header bg-primary text-white rounded-3 mb-4 text-center">
+            <h4 class="mb-0 fw-bold">إدارة بيانات المنتج</h4>
+        </div>
+
+        <RadzenTemplateForm dir="rtl" Data="@Model" TItem="Product" Submit="@OnSubmit" Validate="@OnValidate">
+            <div class="row g-4">
+
+                <!-- القسم الأول: معلومات المنتج -->
+                <div class="col-12">
+                    <h5 class="fw-semibold text-primary border-bottom pb-2 mb-3">معلومات أساسية</h5>
+                </div>
+
+                <div class="col-md-6">
+                    <RadzenLabel Text="الباركود" Component="Barcode" />
+                    <RadzenTextBox @bind-Value="Model.Barcode" Name="Barcode" Style="width:100%" />
+                    <RadzenRequiredValidator Component="Barcode" Text="الباركود مطلوب" Style="color:red" />
+                </div>
+
+                <div class="col-md-6">
+                    <RadzenLabel Text="اسم المنتج" Component="Name" />
+                    <RadzenTextBox @bind-Value="Model.Name" Name="Name" Style="width:100%" />
+                    <RadzenRequiredValidator Component="Name" Text="اسم المنتج مطلوب" Style="color:red" />
+                </div>
+
+                <div class="col-12">
+                    <RadzenLabel Text="وصف المنتج" Component="Description" />
+                    <RadzenTextArea @bind-Value="Model.Description"
+                                    Name="Description"
+                                    Style="width:100%; direction: rtl;"
+                                    Rows="5"
+                                    Placeholder="وصف تفصيلي للمنتج، مكوناته، مميزاته... (اختياري)" />
+                </div>
+                <div class="col-12">
+                    <h5 class="fw-semibold text-primary border-bottom pb-2 mb-3">الأسعار</h5>
+                </div>
+
+
+                <div class="col-md-4">
+                    <RadzenLabel Text="السعر قبل الخصم (السعر الأصلي)" Component="OriginalPrice" />
+                    <RadzenNumeric @bind-Value="Model.OriginalPrice"
+                                   Name="OriginalPrice"
+                                   Step="0.01"
+                                   Style="width:100%" />
+                    <RadzenNumericRangeValidator Component="OriginalPrice"
+                                                 Min="0.01"
+                                                 Text="السعر الأصلي يجب أن يكون أكبر من صفر" />
+                </div>
+
+                <div class="col-md-4">
+                    <RadzenLabel Text="سعر التجزئة (بعد الخصم)" Component="RetailPrice" />
+                    <RadzenNumeric @bind-Value="Model.RetailPrice"
+                                   Name="RetailPrice"
+                                   Step="0.01"
+                                   Style="width:100%" />
+                    <RadzenNumericRangeValidator Component="RetailPrice"
+                                                 Min="0.01"
+                                                 Text="سعر التجزئة يجب أن يكون أكبر من صفر" />
+                </div>
+
+                <div class="col-md-4">
+                    <RadzenLabel Text="نسبة الخصم" />
+                    <div class="input-group">
+                        <span class="input-group-text bg-light">@Model.
+                            Percentage%</span>
+                        <input type="text" class="form-control bg-light" disabled
+                               value="@(Model.HasDiscount ? "خصم فعال" : "بدون خصم")" />
+                    </div>
+                </div>
+
+                <div class="col-md-4">
+                    <RadzenLabel Text="سعر الجملة" Component="WholesalePrice" />
+                    <RadzenNumeric @bind-Value="Model.WholesalePrice" Name="WholesalePrice" Step="0.01" Style="width:100%" />
+                    <RadzenNumericRangeValidator Component="WholesalePrice" Min="0.01" Text="يجب أن يكون السعر أكبر من صفر" />
+                </div>
+
+                <div class="col-md-4">
+                    <RadzenLabel Text="سعر الشراء" Component="PurchasePrice" />
+                    <RadzenNumeric @bind-Value="Model.PurchasePrice" Name="PurchasePrice" Step="0.01" Style="width:100%" />
+                    <RadzenNumericRangeValidator Component="PurchasePrice" Min="0.01" Text="يجب أن يكون السعر أكبر من صفر" />
+                    
+                </div>
+
+                <div class="col-md-6">
+                    <RadzenLabel Text="التصنيف" Component="CategoryId" />
+                    <RadzenDropDown Data="@categories" TextProperty="Name" ValueProperty="CategoryId"
+                                    @bind-Value="Model.CategoryId" Name="CategoryId" Style="width:100%" />
+                    <RadzenRequiredValidator Component="CategoryId" Text="التصنيف مطلوب" />
+                </div>
+
+                <!-- صورة المنتج -->
+                <div class="col-md-6">
+                    <RadzenLabel Text="صورة المنتج" />
+                    <InputFile OnChange="OnImageSelected" accept="image/*" />
+                    @if (!string.IsNullOrEmpty(ImagePreview))
+                    {
+                        <img src="@ImagePreview" class="img-thumbnail mt-2" style="max-height: 150px;" />
+                    }
+                    else if (!string.IsNullOrEmpty(Model.ImagePath))
+                    {
+                        <img src="@Model.ImagePath" class="img-thumbnail mt-2" style="max-height: 150px;" />
+                    }
+                </div>
+
+                <!-- بعد قسم الأسعار مثلاً -->
+                <div class="col-12 mt-4">
+                    <h5 class="fw-semibold text-primary border-bottom pb-2 mb-3">
+                        <i class="bi bi-gift-fill me-2"></i>عروض اشترِ واحصل على هدية
+                    </h5>
+                </div>
+
+                <div class="col-md-3">
+                    <RadzenCheckBox @bind-Value="Model.HasBuyGetOffer" Name="HasBuyGetOffer" />
+                    <RadzenLabel Text="تفعيل عرض اشتري واحصل على" class="ms-2" />
+                </div>
+
+                @if (Model.HasBuyGetOffer)
+                {
+                    <div class="col-md-3">
+                        <RadzenLabel Text="اشتري" />
+                        <RadzenNumeric @bind-Value="Model.BuyQuantity" Min="1" Step="1" Style="width:100%" />
+                    </div>
+
+                    <div class="col-md-3">
+                        <RadzenLabel Text="احصل على" />
+                        <RadzenNumeric @bind-Value="Model.GetFreeQuantity" Min="0" Step="1" Style="width:100%" />
+                    </div>
+
+                    <div class="col-md-3">
+                        <RadzenLabel Text="الحالة" />
+                        <RadzenCheckBox @bind-Value="Model.BuyGetIsActive" />
+                        <span class="ms-2">@(Model.BuyGetIsActive ? "نشط" : "معطل")</span>
+                    </div>
+
+                    <div class="col-md-6">
+                        <RadzenLabel Text="فترة العرض (اختياري)" />
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <RadzenDatePicker @bind-Value="Model.BuyGetStartDate" Placeholder="من" Style="width:100%" />
+                            </div>
+                            <div class="col-6">
+                                <RadzenDatePicker @bind-Value="Model.BuyGetEndDate" Placeholder="إلى" Style="width:100%" />
+                            </div>
+                        </div>
+                    </div>
+                }
+
+
+
+
+                <!-- الكميات -->
+                <div class="col-12">
+                    <h5 class="fw-semibold text-primary border-bottom pb-2 mb-3">توزيع الكميات على الفروع</h5>
+                    <div class="row g-3">
+                        @foreach (var stock in Model.ProductStocks)
+                        {
+                            var outlet = outlets.FirstOrDefault(o => o.OutletId == stock.OutletId);
+                            if (outlet != null)
+                            {
+                                <div class="col-md-6">
+                                    <RadzenLabel Text="@outlet.Name" />
+                                    <RadzenNumeric @bind-Value="stock.Quantity" Name="@($"Quantity_{outlet.OutletId}")"
+                                                   Style="width:100%" Min="0" Step="1" />
+                                    @if (stock.Quantity < 0)
+                                    {
+                                        <div style="color:red">لا يمكن أن تكون الكمية سالبة</div>
+                                    }
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <!-- الأزرار -->
+                <div class="col-12 text-center mt-4">
+                    <RadzenButton ButtonType="ButtonType.Submit" Text="حفظ" Icon="save"
+                                  Style="background-color:#198754; color:white; margin-left: 10px;" />
+                    <RadzenButton Text="إلغاء" Icon="cancel" ButtonStyle="ButtonStyle.Secondary"
+                                  Click="@(() => DialogService.Close(null))" />
+                </div>
+            </div>
+        </RadzenTemplateForm>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Product Model { get; set; } = new();
+
+    private List<Category> categories = new();
+    private List<Outlet> outlets = new();
+    private IBrowserFile? SelectedImage;
+    private string? ImagePreview;
+
+    protected override async Task OnInitializedAsync()
+    {
+        categories = await Db.Categories.ToListAsync();
+        outlets = await Db.Outlets.ToListAsync();
+
+        foreach (var outlet in outlets)
+        {
+            if (!Model.ProductStocks.Any(p => p.OutletId == outlet.OutletId))
+            {
+                Model.ProductStocks.Add(new ProductStock
+                    {
+                        OutletId = outlet.OutletId,
+                        Quantity = 0
+                    });
+            }
+        }
+    }
+
+    private async Task OnImageSelected(InputFileChangeEventArgs e)
+    {
+        SelectedImage = e.File;
+        const long maxSize = 5 * 1024 * 1024;
+
+        try
+        {
+            using var stream = SelectedImage.OpenReadStream(maxSize);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+
+            ImagePreview = $"data:{SelectedImage.ContentType};base64,{Convert.ToBase64String(ms.ToArray())}";
+        }
+        catch
+        {
+            ImagePreview = null;
+            await DialogService.Alert("حدثت مشكلة أثناء تحميل الصورة. تأكد أن الحجم أقل من 5 ميجا.", "خطأ");
+        }
+    }
+
+    private void OnValidate(ValidationMessageStore messages)
+    {
+        if (string.IsNullOrWhiteSpace(Model.Barcode))
+            messages.Add(() => Model.Barcode, "الباركود مطلوب");
+
+        if (string.IsNullOrWhiteSpace(Model.Name))
+            messages.Add(() => Model.Name, "اسم المنتج مطلوب");
+
+        if (Model.RetailPrice <= 0)
+            messages.Add(() => Model.RetailPrice, "سعر التجزئة يجب أن يكون أكبر من صفر");
+
+        if (Model.WholesalePrice <= 0)
+            messages.Add(() => Model.WholesalePrice, "سعر الجملة يجب أن يكون أكبر من صفر");
+
+        if (Model.PurchasePrice <= 0)
+            messages.Add(() => Model.PurchasePrice, "سعر الشراء يجب أن يكون أكبر من صفر");
+
+        if (Model.CategoryId <= 0)
+            messages.Add(() => Model.CategoryId, "التصنيف مطلوب");
+
+        foreach (var stock in Model.ProductStocks)
+        {
+            if (stock.Quantity < 0)
+            {
+                var outletName = outlets.FirstOrDefault(o => o.OutletId == stock.OutletId)?.Name ?? "فرع غير معروف";
+                messages.Add(() => stock.Quantity, $"الكمية في {outletName} لا يمكن أن تكون سالبة");
+            }
+        }
+    }
+
+    private async void OnSubmit()
+    {
+        var result = await SubmitWithImageAsync();
+        DialogService.Close(result);
+    }
+
+    public async Task<ProductWithImage?> SubmitWithImageAsync()
+    {
+        if (SelectedImage != null)
+        {
+            var stream = SelectedImage.OpenReadStream(5 * 1024 * 1024);
+            var fileName = $"{Guid.NewGuid()}{Path.GetExtension(SelectedImage.Name)}";
+            return new ProductWithImage
+                {
+                    Product = Model,
+                    ImageStream = stream,
+                    FileName = fileName
+                };
+        }
+
+        return new ProductWithImage
+            {
+                Product = Model,
+                ImageStream = null,
+                FileName = null
+            };
+    }
+}

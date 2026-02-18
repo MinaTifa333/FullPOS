@@ -1,0 +1,403 @@
+﻿@page "/invoices"
+@using FullPos.Models
+@using FullPos.Services
+@using FullPos.Shared
+@using System.Security.Claims
+@inject InvoiceService InvoiceService
+@inject NavigationManager Navigation
+@inject DialogService DialogService
+@inject NotificationService NotificationService
+@inject AuthenticationStateProvider AuthProvider
+@inject RoleService RoleService
+@rendermode InteractiveServer
+<PageTitle>الفواتير</PageTitle>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0AA6sTif9v3pL0g6n" crossorigin="anonymous">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<div class="container py-4 bg-light min-vh-100">
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap mb-4">
+        <h1 class="h3 fw-bold mb-0">فواتيري</h1>
+        @if (CanAdd)
+        {
+            <a href="/invoice" class="btn btn-primary">
+                <i class="bi bi-plus-circle me-2"></i>فاتورة جديدة
+            </a>
+        }
+    </div>
+    <!-- Search Bar -->
+    <div class="row mb-4">
+        <div class="col-lg-6">
+            <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control" placeholder="ابحث برقم الفاتورة أو اسم العميل أو الهاتف..."
+                       @bind="@searchText" @bind:event="oninput" @onkeyup="@(e => ApplyFilterAndPagination())" />
+            </div>
+        </div>
+    </div>
+    @if (!CanView)
+    {
+        <div class="text-center py-5">
+            <i class="bi bi-shield-lock display-1 text-danger mb-4"></i>
+            <h3>لا تملك صلاحية لعرض الفواتير</h3>
+            <p class="text-muted">تواصل مع مدير النظام للحصول على الصلاحيات المطلوبة</p>
+        </div>
+    }
+    else if (allInvoices == null)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-3">جاري تحميل الفواتير...</p>
+        </div>
+    }
+    else if (!filteredInvoices.Any())
+    {
+        <div class="text-center py-5">
+            <p class="text-muted fs-5">لا توجد فواتير مطابقة للبحث.</p>
+        </div>
+    }
+    else
+    {
+        <!-- Accordion لكل الفواتير -->
+        <div class="accordion" id="invoicesAccordion">
+            @foreach (var invoice in displayedInvoices)
+            {
+                var collapseId = $"collapse_{invoice.InvoiceId}";
+                <div class="accordion-item mb-3 shadow-sm border">
+                    <!-- Accordion Header (ملخص الفاتورة) -->
+                    <h2 class="accordion-header" id="@($"heading_{invoice.InvoiceId}")">
+                        <button class="accordion-button collapsed fw-medium" type="button" data-bs-toggle="collapse"
+                                data-bs-target="@($"#{collapseId}")" aria-expanded="false" aria-controls="@collapseId">
+                            <div class="d-flex w-100 justify-content-between align-items-center flex-wrap gap-3">
+                                <div class="d-flex align-items-center gap-4">
+                                    <div class="avatar-lg bg-primary rounded-circle d-flex align-items-center justify-content-center text-white fs-4">
+                                        @(invoice.Customer?.Name?.FirstOrDefault() ?? 'ع')
+                                    </div>
+                                    <div>
+                                        <strong>@invoice.Customer?.Name</strong><br>
+                                        <small class="text-muted">#@invoice.InvoiceId – @invoice.InvoiceDate.ToString("dd MMMM yyyy")</small>
+                                    </div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="fs-5 fw-bold text-primary">@string.Format("{0:N2}", invoice.TotalAmount) ج.م</div>
+                                    <div>
+                                        @RenderPaymentStatus(invoice)
+                                        @if (invoice.IsCredit)
+                                        {
+                                            <span class="badge bg-danger ms-2"> أجل
+
+                                            </span>
+                                        }
+                                        <span class="badge @(invoice.SaleType == "نقدي" ? "bg-success" : "bg-info") ms-2">
+                                            @invoice.SaleType
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </button>
+                    </h2>
+                    <!-- Accordion Body (تفاصيل الفاتورة + الأزرار) -->
+                    <div id="@collapseId" class="accordion-collapse collapse"
+                         aria-labelledby="@($"heading_{invoice.InvoiceId}")" data-bs-parent="#invoicesAccordion">
+                        <div class="accordion-body">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <h6 class="fw-bold mb-3">معلومات العميل</h6>
+                                    <p><strong>الاسم:</strong> @invoice.Customer?.Name</p>
+                                    <p><strong>الهاتف:</strong> @invoice.Customer?.Phone</p>
+                                </div>
+                                <div class="col-md-6">
+                                    <h6 class="fw-bold mb-3">تفاصيل الفاتورة</h6>
+                                    <p><strong>نوع البيع:</strong> @invoice.SaleType</p>
+                                    <p><strong>حالة الدفع:</strong> @GetPaymentStatus(invoice)</p>
+                                    @if (invoice.IsCredit)
+                                    {
+                                        <p class="text-danger"><strong>ملاحظة:</strong> فاتورة أجل </p>
+                                    }
+                                </div>
+                            </div>
+                            <hr />
+                            <!-- يمكنك هنا إضافة جدول المنتجات إذا كان متاحًا في Invoice.InvoiceItems -->
+                            @if (invoice.InvoiceItems != null && invoice.InvoiceItems.Any())
+                            {
+                                <h6 class="fw-bold mb-3">المنتجات</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>المنتج</th>
+                                                <th class="text-center">الكمية</th>
+                                                <th class="text-end">سعر الوحدة</th>
+                                                <th class="text-end">الإجمالي</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var item in invoice.InvoiceItems)
+                                            {
+                                                <tr>
+                                                    <td>@item.Product?.Name</td>
+                                                    <td class="text-center">@item.Quantity</td>
+                                                    <td class="text-end">@string.Format("{0:N2}", item.UnitPrice) ج.م</td>
+                                                    <td class="text-end">@string.Format("{0:N2}", item.Total) ج.م</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="fw-bold">
+                                                <td colspan="3" class="text-end">الإجمالي الكلي:</td>
+                                                <td class="text-end">@string.Format("{0:N2}", invoice.TotalAmount) ج.م</td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            }
+                            else
+                            {
+                                <p class="text-muted">لا توجد تفاصيل منتجات متاحة.</p>
+                            }
+                            <hr />
+                            <!-- قسم جديد لتفاصيل الدفعات -->
+                            @if (invoice.Payments != null && invoice.Payments.Any())
+                            {
+                                <h6 class="fw-bold mb-3">تفاصيل الدفعات</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>تاريخ الدفع</th>
+                                                <th class="text-end">المبلغ</th>
+                                                <th>طريقة الدفع</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var payment in invoice.Payments)
+                                            {
+                                                <tr>
+                                                    <td>@(payment.PaymentDate?.ToString("dd MMMM yyyy") ?? "غير محدد")</td>
+                                                    <td class="text-end">@string.Format("{0:N2}", payment.Amount) ج.م</td>
+                                                    <td>@(payment.PaymentType ?? "غير محدد")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                        <tfoot>
+                                            <tr class="fw-bold">
+                                                <td class="text-end">الإجمالي المدفوع:</td>
+                                                <td class="text-end">@string.Format("{0:N2}", invoice.Payments.Sum(p => p.Amount)) ج.م</td>
+                                                <td></td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            }
+                            else
+                            {
+                                <p class="text-muted">لا توجد دفعات مسجلة لهذه الفاتورة.</p>
+                            }
+                            <div class="d-flex justify-content-end gap-2 mt-4">
+                                <button class="btn btn-outline-primary btn-sm" @onclick="@(() => ShowDetails(invoice.InvoiceId))">
+                                    <i class="bi bi-eye me-1"></i>عرض التفاصيل الكاملة
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm" @onclick="@(() => PrintInvoice(invoice.InvoiceId))">
+                                    <i class="bi bi-printer me-1"></i>طباعة الفاتورة
+                                </button>
+                                @if (CanDelete)
+                                {
+                                    <button class="btn btn-outline-danger btn-sm" @onclick="@(() => DeleteInvoice(invoice))">
+                                        <i class="bi bi-trash me-1"></i>حذف
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+        <!-- Bootstrap Pagination -->
+        @if (totalPages > 1)
+        {
+            <nav aria-label="Page navigation" class="mt-5">
+                <ul class="pagination justify-content-center">
+                    <li class="page-item @(currentPage == 1 ? "disabled" : "")">
+                        <button class="page-link" @onclick="@(() => ChangePage(currentPage - 1))" aria-label="Previous">
+                            <span aria-hidden="true">&laquo;</span>
+                        </button>
+                    </li>
+                    @for (int i = 1; i <= totalPages; i++)
+                    {
+                        var pageNum = i;
+                        <li class="page-item @(pageNum == currentPage ? "active" : "")">
+                            <button class="page-link" @onclick="@(() => ChangePage(pageNum))">@pageNum</button>
+                        </li>
+                    }
+                    <li class="page-item @(currentPage == totalPages ? "disabled" : "")">
+                        <button class="page-link" @onclick="@(() => ChangePage(currentPage + 1))" aria-label="Next">
+                            <span aria-hidden="true">&raquo;</span>
+                        </button>
+                    </li>
+                </ul>
+            </nav>
+        }
+    }
+</div>
+<style>
+    .avatar-lg {
+        width: 60px;
+        height: 60px;
+    }
+
+    .accordion-button:not(.collapsed) {
+        background-color: #f8f9fa;
+        box-shadow: none;
+    }
+
+    .accordion-button:focus {
+        box-shadow: none;
+    }
+</style>
+@code {
+    private List<Invoice>? allInvoices;
+    private List<Invoice> filteredInvoices = new();
+    private List<Invoice> displayedInvoices = new();
+    private bool CanView = false;
+    private bool CanAdd = false;
+    private bool CanDelete = false;
+    private string searchText = "";
+    private int currentPage = 1;
+    private const int PageSize = 10;
+    private int totalPages = 1;
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if (user.Identity?.IsAuthenticated ?? false)
+        {
+            var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
+            var allPermissions = new List<string>();
+            foreach (var role in roles)
+            {
+                var perms = await RoleService.GetPermissionsByRoleAsync(role);
+                allPermissions.AddRange(perms);
+            }
+            var permissions = allPermissions.Distinct().ToList();
+            CanView = permissions.Contains("Permissions.invoice.View");
+            CanAdd = permissions.Contains("Permissions.invoice.Add");
+            CanDelete = permissions.Contains("Permissions.invoice.Delete");
+        }
+        if (!CanView)
+        {
+            Navigation.NavigateTo("/Account/AccessDenied");
+            return;
+        }
+        await LoadInvoices();
+    }
+    private async Task LoadInvoices()
+    {
+        allInvoices = await InvoiceService.GetInvoicesAsync();
+        ApplyFilterAndPagination();
+    }
+    private void ApplyFilterAndPagination()
+    {
+        if (allInvoices == null) return;
+        if (string.IsNullOrWhiteSpace(searchText))
+        {
+            filteredInvoices = allInvoices.OrderByDescending(i => i.InvoiceDate).ToList();
+        }
+        else
+        {
+            var lowerSearch = searchText.ToLower();
+            filteredInvoices = allInvoices
+                .Where(i =>
+                    i.InvoiceId.ToString().Contains(lowerSearch) ||
+                    (i.Customer?.Name?.ToLower().Contains(lowerSearch) ?? false) ||
+                    (i.Customer?.Phone?.Contains(lowerSearch) ?? false)
+                )
+                .OrderByDescending(i => i.InvoiceDate)
+                .ToList();
+        }
+        totalPages = (int)Math.Ceiling(filteredInvoices.Count / (double)PageSize);
+        if (currentPage > totalPages) currentPage = totalPages > 0 ? totalPages : 1;
+        if (currentPage < 1) currentPage = 1;
+        displayedInvoices = filteredInvoices
+            .Skip((currentPage - 1) * PageSize)
+            .Take(PageSize)
+            .ToList();
+        StateHasChanged();
+    }
+    private void ChangePage(int page)
+    {
+        if (page < 1 || page > totalPages || page == currentPage) return;
+        currentPage = page;
+        ApplyFilterAndPagination();
+    }
+
+    private string GetPaymentStatus(Invoice invoice)
+    {
+        if (!invoice.IsCredit)
+        {
+            // فاتورة نقدية أو فيزا أو شيك (غير آجل)
+            var totalPaid = invoice.Payments?.Sum(p => p.Amount) ?? 0m;
+            if (totalPaid >= invoice.TotalAmount) return "مسددة";
+            if (totalPaid > 0) return "جزئي";
+            return "غير مسددة";
+        }
+        else
+        {
+            // فاتورة آجل
+            var totalPaid = invoice.Payments?.Sum(p => p.Amount) ?? 0m;
+            if (totalPaid >= invoice.TotalAmount - 0.01m) // تحمل خطأ عشري صغير
+            {
+                return "آجل مسددة";
+            }
+            return "آجل غير مسدد";
+        }
+    }
+
+    private RenderFragment RenderPaymentStatus(Invoice invoice) => __builder =>
+    {
+        string status = GetPaymentStatus(invoice);
+        string badgeClass = status switch
+        {
+            "مسددة" => "badge bg-success",
+            "آجل مسددة" => "badge bg-info",           // تمييز خاص للآجل المسدد
+            "جزئي" => "badge bg-warning text-dark",
+            "غير مسددة" => "badge bg-danger",
+            "آجل غير مسدد" => "badge bg-secondary",
+            _ => "badge bg-light text-dark"
+        };
+
+        __builder.OpenElement(0, "span");
+        __builder.AddAttribute(1, "class", badgeClass + " me-2");
+        __builder.AddContent(2, status);
+        __builder.CloseElement();
+    };
+
+    private void ShowDetails(int invoiceId)
+    {
+        Navigation.NavigateTo($"/invoices/{invoiceId}");
+    }
+    private void PrintInvoice(int invoiceId)
+    {
+        Navigation.NavigateTo($"/invoices/print22/{invoiceId}", true);
+    }
+    private async Task DeleteInvoice(Invoice invoice)
+    {
+        if (!CanDelete) return;
+        bool? confirmed = await DialogService.Confirm(
+            $"هل تريد حذف الفاتورة رقم {invoice.InvoiceId}؟",
+            "تأكيد الحذف",
+            new ConfirmOptions() { OkButtonText = "نعم", CancelButtonText = "إلغاء" }
+        );
+        if (confirmed == true)
+        {
+            try
+            {
+                await InvoiceService.DeleteInvoiceAsync(invoice.InvoiceId);
+                NotificationService.Notify(NotificationSeverity.Success, "تم الحذف", "تم حذف الفاتورة بنجاح");
+                await LoadInvoices();
+            }
+            catch (Exception ex)
+            {
+                NotificationService.Notify(NotificationSeverity.Error, "خطأ", ex.Message);
+            }
+        }
+    }
+}

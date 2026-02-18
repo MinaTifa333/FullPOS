@@ -1,0 +1,98 @@
+﻿/* تصميم خاص بالطباعة */
+@media print {
+    body {
+        padding: 0;
+        margin: 0;
+        font-family: 'Arial', sans-serif;
+        font-size: 12pt;
+        color: #000;
+    }
+
+    .print-header {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 20px;
+        border-bottom: 2px solid #000;
+        padding-bottom: 15px;
+    }
+
+    .company-info {
+        text-align: right;
+    }
+
+    .invoice-header {
+        text-align: left;
+    }
+
+        .invoice-header h1 {
+            font-size: 24pt;
+            margin: 0;
+        }
+
+        .invoice-header h3 {
+            font-size: 18pt;
+            margin: 5px 0 0 0;
+        }
+
+    .invoice-details {
+        margin-bottom: 20px;
+    }
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 20px;
+        font-size: 11pt;
+    }
+
+    table, th, td {
+        border: 1px solid #000;
+    }
+
+    th, td {
+        padding: 8px;
+        text-align: center;
+    }
+
+    th {
+        background-color: #f2f2f2;
+        font-weight: bold;
+    }
+
+    .text-end {
+        text-align: right;
+    }
+
+    .signature {
+        margin-top: 50px;
+    }
+
+    .signature-line {
+        width: 300px;
+        border-bottom: 1px solid #000;
+        margin-top: 10px;
+    }
+
+    .print-watermark {
+        position: fixed;
+        bottom: 10px;
+        left: 10px;
+        opacity: 0.2;
+        font-size: 24pt;
+        transform: rotate(-45deg);
+    }
+
+    .no-print {
+        display: none !important;
+    }
+
+    @@page {
+        size: A4;
+        margin: 10mm;
+
+        @@bottom-center {
+            content: "الصفحة " counter(page) " من " counter(pages);
+            font-size: 10pt;
+        }
+    }
+}

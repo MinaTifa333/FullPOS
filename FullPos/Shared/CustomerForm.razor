@@ -1,0 +1,68 @@
+﻿@using FullPos.Models
+@using Radzen
+@using Radzen.Blazor
+@inject DialogService DialogService
+
+<div class="card shadow-lg border-0 rounded-4 mt-4" dir="rtl" style="max-width: 1000px; margin: auto;">
+    <div class="card-header bg-primary text-white rounded-top-4 d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-person-lines-fill me-2"></i> بيانات العميل</h5>
+
+    </div>
+
+    <div class="card-body p-4">
+        <RadzenTemplateForm Data="@Model" TItem="Customer" Submit="@OnSubmit">
+            <ChildContent>
+                <div class="row g-4">
+                    <!-- العمود الأيمن -->
+                    <div class="col-md-6">
+                        <RadzenLabel Text="الاسم" />
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-person"></i></span>
+                            <RadzenTextBox @bind-Value="Model.Name" Name="Name" class="form-control" />
+                        </div>
+                        <RadzenRequiredValidator Text="مطلوب" Component="Name" Style="color:red;" />
+
+                        <br />
+
+                        <RadzenLabel Text="البريد الإلكتروني" />
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-envelope"></i></span>
+                            <RadzenTextBox @bind-Value="Model.Email" Name="Email" class="form-control" />
+                        </div>
+                    </div>
+
+                    <!-- العمود الأيسر -->
+                    <div class="col-md-6">
+                        <RadzenLabel Text="الهاتف" />
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-telephone"></i></span>
+                            <RadzenTextBox @bind-Value="Model.Phone" Name="Phone" class="form-control" />
+                        </div>
+                        <RadzenRequiredValidator Text="مطلوب" Component="Phone" Style="color:red;" />
+
+                        <br />
+
+                        <RadzenLabel Text="العنوان" />
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                            <RadzenTextBox @bind-Value="Model.Address" Name="Address" class="form-control" />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="d-flex justify-content-end mt-4">
+                    <RadzenButton Text="حفظ" Icon="save" Type="Submit"
+                                  Style="background-color:#198754; color:white; border-radius: 8px; padding: 8px 20px;" />
+                </div>
+            </ChildContent>
+        </RadzenTemplateForm>
+    </div>
+</div>
+@code {
+    [Parameter] public Customer Model { get; set; } = new();
+
+    void OnSubmit(Customer customer)
+    {
+        DialogService.Close(customer);
+    }
+}

@@ -1,0 +1,55 @@
+﻿@inherits LayoutComponentBase
+@layout AccountLayout
+
+<div class="min-h-screen bg-gradient-to-br from-teal-200 via-indigo-200 to-pink-200 font-sans rtl" dir="rtl">
+    <div class="container mx-auto px-6 py-12 max-w-6xl">
+        <h1 class="text-4xl font-extrabold text-center text-indigo-900 mb-6 animate-fade-in">إدارة حسابك</h1>
+
+        <h2 class="text-2xl font-semibold text-indigo-800 mb-4 text-center">تغيير إعدادات حسابك</h2>
+        <hr class="border-indigo-300 mb-8" />
+
+        <div class="flex flex-col md:flex-row gap-8">
+            <nav class="md:w-1/4 bg-white p-6 rounded-3xl shadow-lg animate-slide-in">
+                <ManageNavMenu />
+            </nav>
+
+            <main class="md:w-3/4 bg-white p-8 rounded-3xl shadow-lg animate-slide-in">
+                @Body
+            </main>
+        </div>
+    </div>
+</div>
+
+<style>
+    @@keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .animate-fade-in {
+        animation: fadeIn 0.6s ease-out;
+    }
+
+    @@keyframes slideIn {
+        from {
+            opacity: 0;
+            transform: translateX(30px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateX(0);
+        }
+    }
+
+    .animate-slide-in {
+        animation: slideIn 0.6s ease-out;
+    }
+</style>
